@@ -7,6 +7,7 @@
   let placementStorage = null;
   try { placementStorage = window.localStorage; } catch (_) { /* Session-only placement remains available. */ }
   const placement = new ArenaXRPlacement.Manager({ storage: placementStorage });
+  const sharedBoard = new ArenaTableSync.Board();
   const completedHandActions = new Set();
   const choiceNodes = new Map(), choiceKeys = new Map();
   const DESKTOP_FOV = .53;
@@ -66,8 +67,15 @@
     timeline.accept(event, event.player === draft.player ? 1800 : 1100);
   }
   function receiveRoom(data) {
+    const oldHost = room?.host;
     const entering = !room || room.match !== data.match || (room.phase !== data.phase && data.phase === 'lobby');
     room = lobby.client.room;
+    // Shared-space discovery can be scoped to a page. Give the root and invite
+    // entry points the same path before starting the immersive session.
+    if (entering && sharedMatch()) history.replaceState(null, '', new URL('xr.html', location.href));
+    if (arPlacement() && (entering || oldHost !== room.host)) {
+      cancelHands(); beginPlacement();
+    }
     if (entering || data.game) {
       cancelHands(); state.matchId++; state.previewId++;
       state.error = null; $('xr-error').hidden = true;
@@ -100,6 +108,7 @@
   }
   function leaveRoom() {
     room = null; disconnected = false; queuedTurns.length = 0;
+    if (arPlacement() && sharedBoard.active) beginPlacement();
     newMatch();
   }
   function sendDecision(type, requestId) {
@@ -143,8 +152,18 @@
   function humanTurn() { return !!(!state.error && !disconnected && !state.pending && !timeline.event && !queuedTurns.length && timeline.game?.status === 'running' && timeline.game.activePlayer === draft.player); }
   function arPlacement() { return state.mode === 'immersive-ar' && placement.active; }
   function placementBlocks() { return arPlacement() && (!!state.placementView?.blocksGame || state.placementMenu); }
-  function refreshPlacement() { if (arPlacement()) state.placementView = placement.view(); }
+  function sharedMatch() { return room?.settings.sharedTable === true && room.phase === 'playing'; }
+  function beginPlacement() {
+    const { session, space, mode, table, floor } = state;
+    if (mode === 'immersive-ar' && sharedMatch()) sharedBoard.begin(session, space, lobby.client);
+    else sharedBoard.end();
+    placement.begin(session, space, { mode, table, floor, sessionOnly: sharedBoard.active });
+    state.placementMenu = false; state.placementPanel = null; state.placed = false;
+    completedHandActions.clear(); refreshPlacement();
+  }
+  function refreshPlacement() { if (arPlacement()) state.placementView = sharedBoard.view(placement.view()); }
   function canGrabArena() {
+    if (sharedBoard.following || sharedBoard.marking) return false;
     return !arPlacement() || (!state.placementMenu && state.placementView?.tableVisible &&
       (!state.placementView.blocksGame || state.placementView.phase === 'editing'));
   }
@@ -167,6 +186,12 @@
     return M.transform(M.inverseTable(state.table), eye);
   }
   function controls() {
+    const buttons = localButtons();
+    if (sharedBoard.following) for (const button of buttons)
+      if (['larger', 'smaller', 'raise', 'lower'].includes(button.id)) button.disabled = true;
+    return sharedBoard.railTurns ? M.faceRail(buttons, sharedBoard.railTurns) : buttons;
+  }
+  function localButtons() {
     if (!state.session || gestures.blocked || placementBlocks()) return [];
     if (humanTurn() && !state.humanMenu) {
       let context = null;
@@ -214,6 +239,7 @@
   }
   function execute(action) {
     if (network() && ['play', 'step', 'restart'].includes(action)) return;
+    if (sharedBoard.following && ['smaller', 'larger', 'raise', 'lower', 'place'].includes(action)) return;
     if (action.startsWith('placement-')) { placementAction(action); return; }
     if (gestures.blocked && !['exit', 'place', 'restart'].includes(action)) return;
     if (placementBlocks() && !['exit', 'place', 'restart'].includes(action)) return;
@@ -246,12 +272,18 @@
     } else if (action === 'exit' && state.session) state.session.end().catch(fail);
     updateUI();
   }
-  function select(ray) {
+  function select(ray, contact = null) {
     if (!ray || state.error || gestures.blocked) return;
     if (placementBlocks()) {
       const hit = placementPick(ray);
       if (hit?.kind === 'button') { if (!hit.disabled) placementAction(hit.id); }
-      else if (placement.isSelecting) { placement.select(ray); refreshPlacement(); state.placementMenu = false; }
+      else if (sharedBoard.marking) {
+        const mark = sharedBoard.touch ? contact && { position: contact } : hit?.mark;
+        if (sharedBoard.mark(mark, placement, state.table.scale)) state.placementMenu = false;
+        refreshPlacement();
+      } else if (!sharedBoard.following && !sharedBoard.awaitingBasis && placement.isSelecting) {
+        placement.select(ray); refreshPlacement(); state.placementMenu = false;
+      }
       updateUI(); return;
     }
     if (!timeline.shown) return;
@@ -290,16 +322,42 @@
   }
   function placementButtons() {
     const v = state.placementView || {};
-    return [
-      ['placement-find', 'FIND TABLE', false], ['placement-scan', 'SCAN ROOM', !v.canScan],
-      ['placement-manual', 'MANUAL', false], ['placement-save', 'SAVE POSITION', !v.canSave],
-      ['placement-retry', 'RETRY SAVED', !v.canRetry], ['placement-forget', 'FORGET SAVED', !v.canForget],
-      ['placement-back', 'BACK', !!v.blocksGame], ['placement-exit', 'EXIT XR', false]
-    ].map(([id, label, disabled], i) => ({ id, label, disabled, contextual: true,
+    const scan = ['placement-scan', 'SCAN ROOM', !v.canScan];
+    const back = ['placement-back', 'BACK', !!v.blocksGame], exit = ['placement-exit', 'EXIT XR', false];
+    const marks = ['placement-marks', 'TWO MARKS', false];
+    let actions;
+    if (sharedBoard.marking) {
+      actions = [
+        ['placement-touch', sharedBoard.touch ? 'USE RAY' : 'USE TOUCH', false],
+        ['placement-marks', 'RESTART A', false], ['placement-cancel', 'CANCEL', false], exit
+      ];
+    } else if (sharedBoard.following) {
+      actions = [marks, scan, ['placement-local', 'LOCAL ONLY', false], exit];
+      if (!v.blocksGame) actions.splice(1, 1, back);
+    } else {
+      actions = [
+        ['placement-find', 'FIND TABLE', false], scan,
+        ['placement-manual', 'MANUAL', false], ['placement-save', 'SAVE POSITION', !v.canSave],
+        ['placement-retry', 'RETRY SAVED', !v.canRetry], ['placement-forget', 'FORGET SAVED', !v.canForget],
+        back, exit
+      ];
+      if (sharedBoard.active) {
+        actions[3] = sharedBoard.host ? marks : ['placement-follow', 'FOLLOW HOST', false];
+        actions[5] = ['placement-info', 'SESSION ONLY', true];
+        if (sharedBoard.awaitingBasis) actions = [marks, scan, ['placement-info', 'WAITING', true], exit];
+      }
+    }
+    return actions.map(([id, label, disabled], i) => ({ id, label, disabled, contextual: true,
       x: (i % 4 - 1.5) * .26, z: .59 + Math.floor(i / 4) * .11, width: .24, depth: .085 }));
   }
   function placementPick(ray) {
     const button = state.placementPanel ? M.pick(ray, state.placementPanel, null, placementButtons()) : null;
+    if (sharedBoard.marking) {
+      const mark = !sharedBoard.touch && ArenaXRSurfaces.pick(ray, placement.candidates, .7);
+      if (button && (!mark || button.distance <= mark.distance)) return button;
+      return mark ? { kind: 'mark', mark, point: mark.position, distance: mark.distance } : null;
+    }
+    if (sharedBoard.following || sharedBoard.awaitingBasis) return button;
     const surface = placement.isSelecting ? placement.aim(ray) : null;
     refreshPlacement();
     if (button && (!surface || button.distance <= surface.distance)) return button;
@@ -310,8 +368,19 @@
     const capability = { 'placement-scan': 'canScan', 'placement-save': 'canSave', 'placement-retry': 'canRetry', 'placement-forget': 'canForget' }[action];
     if (capability && !state.placementView?.[capability]) return;
     if (action === 'placement-exit') { state.session.end().catch(fail); return; }
+    if (sharedBoard.following && ['placement-find', 'placement-manual', 'placement-save', 'placement-retry', 'placement-forget'].includes(action)) return;
+    if (sharedBoard.active && action === 'placement-forget') return;
     cancelHands();
-    if (action === 'placement-menu') { state.placementMenu = true; state.placementPanel = null; }
+    if (sharedBoard.active && action === 'placement-marks') {
+      sharedBoard.startMarks(placement.candidates); state.placementMenu = false;
+    } else if (sharedBoard.marking && action === 'placement-touch') {
+      sharedBoard.touch = !sharedBoard.touch; sharedBoard.feedback = ''; sharedBoard.first = null;
+    } else if (sharedBoard.marking && action === 'placement-cancel') {
+      sharedBoard.cancelMarks(); state.placementMenu = false;
+    } else if (sharedBoard.active && !sharedBoard.host && ['placement-follow', 'placement-local'].includes(action)) {
+      sharedBoard.chooseLocal(action === 'placement-local');
+      placement.reselect(); state.placementMenu = false;
+    } else if (action === 'placement-menu') { state.placementMenu = true; state.placementPanel = null; }
     else if (action === 'placement-back') { if (!state.placementView?.blocksGame) state.placementMenu = false; }
     else if (action === 'placement-find') { placement.reselect(); state.placementMenu = false; state.placementPanel = null; }
     else if (action === 'placement-scan') placement.scanRoom();
@@ -325,6 +394,7 @@
     refreshPlacement(); state.previous = null; updateUI();
   }
   function gestureLabel() {
+    if (sharedBoard.following) return 'Following the host. Only the host can adjust this arena.';
     if (gestures.phase === 'active') return 'Arena grabbed: move, turn or spread your hands. Release to place.';
     if (gestures.phase === 'arming') return 'Hold both pinches to grab the arena.';
     if (gestures.phase === 'release') return 'Release both pinches, then start a fresh pinch to select.';
@@ -488,6 +558,11 @@
     text('gesture-status', gestureLabel());
     const pv = state.placementView, ar = arPlacement();
     text('placement-status', ar ? pv?.message || 'Preparing room placement…' : 'Enter passthrough to choose a detected table or restore your saved placement.');
+    $('xr-shared').hidden = !sharedMatch();
+    $('xr-general').hidden = $('xr-gesture-help').hidden = !!sharedMatch();
+    if (sharedMatch()) text('xr-shared-role', room.host === draft.player ?
+      'Enter passthrough and place the board. Move, turn or resize it for everyone with two pinches.' :
+      'Enter passthrough. Once both headsets recognize the same space, your arena follows the host.');
     text('placement-mode', ar ? `${pv?.phase || 'starting'}${pv?.saved ? ' · saved on this headset' : ' · not saved'}` : 'Desktop / VR use manual placement');
     $('find-table').disabled = !ar; $('scan-room').disabled = !ar || !pv?.canScan;
     $('manual-placement').disabled = !ar || !state.lastViewer; $('save-placement').disabled = !ar || !pv?.canSave;
@@ -547,15 +622,31 @@
   function scene(time) {
     const pv = arPlacement() ? state.placementView : null;
     const panelVisible = placementBlocks() && !gestures.blocked && pv?.phase !== 'editing' && state.placementPanel;
-    return { desktop: !state.session, viewerLocal: viewerLocal(), pixelRatio: canvas.width / canvas.clientWidth || 1, game: timeline.shown, event: timeline.event, progress: timeline.progress, selectedId: state.selectedId,
+    return { desktop: !state.session, railTurns: sharedBoard.railTurns, viewerLocal: viewerLocal(), pixelRatio: canvas.width / canvas.clientWidth || 1, game: timeline.shown, event: timeline.event, progress: timeline.progress, selectedId: state.selectedId,
       buttons: controls(), hoverId: state.hoverId, statusLines: statusLines(), human: state.humanView,
       tableVisible: pv ? !!pv.tableVisible : true,
-      placement: pv && { ...pv, candidates: placement.isSelecting ? pv.candidates : [], hover: placement.isSelecting ? pv.hover : null },
+      placement: pv && { ...pv,
+        candidates: sharedBoard.marking && !sharedBoard.touch ? placement.candidates : placement.isSelecting ? pv.candidates : [],
+        hover: placement.isSelecting ? pv.hover : null },
       worldPanel: panelVisible ? { matrix: M.tableMatrix(state.placementPanel), buttons: placementButtons(), statusLines: placementLines() } : null,
       manipulation: state.manipulation, rays: state.rays, hands: state.hands, time };
   }
   function placementLines() {
     const v = state.placementView || {}, h = v.hover;
+    if (sharedBoard.marking) {
+      const distance = room?.tablePose?.marks?.distance;
+      return [sharedBoard.first ? 'STEP 2 / MARK B' : 'STEP 1 / MARK A', v.message,
+        sharedBoard.touch ? 'TOUCH MARK WITH INDEX TIP AND PINCH / OR USE GRIP' : 'POINT AT MARK ON TABLE AND PINCH OR PRESS TRIGGER',
+        'A IS THE CENTER / B POINTS TO THE CYAN SIDE',
+        distance ? 'HOST MARKS ARE ' + Math.round(distance * 100) + ' CM APART' : 'USE THE SAME TWO MARKS AT LEAST 20 CM APART'];
+    }
+    if (sharedBoard.following || sharedBoard.awaitingBasis) return [
+      sharedBoard.host ? 'SAME TABLE / HOST' : 'SAME TABLE / FOLLOW HOST', v.message,
+      sharedBoard.host ? 'WAIT FOR SHARED SPACE OR CHOOSE TWO MARKS' : 'NO MATCH? ASK THE HOST TO USE TWO MARKS',
+      'MARK A AT CENTER AND B TOWARD CYAN', 'USE THE SAME TWO POINTS ON EVERY HEADSET'];
+    if (sharedBoard.host) return ['SAME TABLE / HOST', v.message,
+      h ? h.valid ? 'PINCH TO PLACE / ' + h.scale.toFixed(2) + ' M' : h.reason : 'PLACE ON A DETECTED TABLE OR CHOOSE MANUAL',
+      'GUESTS FOLLOW YOUR MOVES AND RESIZING', 'GUESTS CANNOT ALIGN? CHOOSE TWO MARKS'];
     return ['TABLE PLACEMENT / ' + (v.phase || 'starting'), v.message || 'Looking for room surfaces...',
       h ? h.valid ? `${h.candidate.label} / ${h.scale.toFixed(2)} M / PINCH TO PLACE` : h.reason : `${v.candidates?.length || 0} SURFACES / AIM AT A TABLE`,
       v.saved ? 'SAVED FOR THIS HEADSET AND BROWSER' : 'SAVE STATUS SHOWN AFTER PLACEMENT', 'SCAN ROOM IF YOUR TABLE IS NOT OUTLINED'];
@@ -589,10 +680,18 @@
   }
   function startDesktop() { if (!state.desktopFrame && !state.session && !state.entering && !state.lost && !document.hidden && renderer) state.desktopFrame = requestAnimationFrame(desktopFrame); }
   function stopDesktop() { if (state.desktopFrame) cancelAnimationFrame(state.desktopFrame); state.desktopFrame = null; state.previous = null; }
+  function physicalPoint(frame, input) {
+    const tip = input.hand?.get?.('index-finger-tip');
+    const pose = tip ? frame?.getJointPose?.(tip, state.space) :
+      input.gripSpace ? frame?.getPose(input.gripSpace, state.space) : null;
+    const transform = pose?.transform, p = transform?.position;
+    const point = p ? [p.x, p.y, p.z] : transform?.matrix && Array.from(transform.matrix.slice(12, 15));
+    return point?.length === 3 && point.every(Number.isFinite) ? point : null;
+  }
   function trackedInput(frame, time) {
     state.rays = []; state.hands = []; state.hoverId = null;
     const samples = [], inputs = Array.from(state.session.inputSources);
-    let pointedCell = null, pointedSurfaceRay = null;
+    let pointedCell = null, pointedSurfaceRay = null, pointedMark = null;
     let handCount = 0, controllerCount = 0;
     for (const input of inputs) {
       if (input.hand) handCount++; else controllerCount++;
@@ -633,8 +732,15 @@
       if (hit?.kind === 'button' && !hit.disabled) state.hoverId = hit.id;
       if (hit?.kind === 'cell') pointedCell = hit.cell;
       if (hit?.kind === 'surface') pointedSurfaceRay = ray;
+      if (sharedBoard.marking && hit?.kind !== 'button') {
+        const mark = sharedBoard.touch ? physicalPoint(frame, input) : hit?.mark?.position;
+        if (mark) pointedMark = mark;
+      }
     }
-    if (arPlacement() && placement.isSelecting) { placement.aim(pointedSurfaceRay); refreshPlacement(); }
+    if (sharedBoard.marking) { sharedBoard.hover = pointedMark; refreshPlacement(); }
+    else if (arPlacement() && placement.isSelecting && !sharedBoard.following && !sharedBoard.awaitingBasis) {
+      placement.aim(pointedSurfaceRay); refreshPlacement();
+    }
     state.inputs = `${handCount} tracked hand${handCount === 1 ? '' : 's'} · ${controllerCount} controller${controllerCount === 1 ? '' : 's'}`;
     hoverCell(pointedCell);
   }
@@ -643,15 +749,17 @@
     if (!session || frame.session !== session) return;
     state.xrFrame = session.requestAnimationFrame(xrFrame);
     try {
-      if (state.lost || session.visibilityState !== 'visible') { cancelHands(); return; }
+      if (state.lost || session.visibilityState !== 'visible') { cancelHands(); sharedBoard.suspend(); return; }
       const pose = frame.getViewerPose(state.space);
-      if (!pose) { cancelHands(); return; }
+      if (!pose) { cancelHands(); sharedBoard.suspend(); return; }
       state.lastViewer = pose.transform.matrix;
       if (arPlacement()) {
         if (!state.placementPanel) state.placementPanel = makePlacementPanel(state.lastViewer);
-        state.placementView = placement.update(frame, { viewerMatrix: state.lastViewer, time });
+        const base = placement.update(frame, { viewerMatrix: state.lastViewer, time });
+        state.placementView = sharedBoard.update(frame, time, base, !disconnected);
         if (state.placementView.table) state.table = state.placementView.table;
         state.placed = !!state.placementView.tableVisible;
+        if (sharedBoard.active && state.placed && !gestures.pressed().length) sharedBoard.railTurns = sharedBoard.orient(viewerLocal());
       } else if (!state.placed || state.recenter) {
         state.table = M.placement(state.lastViewer, state.floor, state.table.scale, state.heightOffset);
         state.placed = true; state.recenter = false;
@@ -670,6 +778,8 @@
   function endSession(session) {
     if (state.session !== session) return;
     state.lastSession = { mode: state.mode, referenceSpace: state.floor ? 'local-floor' : 'local', inputs: state.inputs, metrics: metrics(), rendering: state.xrRendering, placement: placement.diagnostics() };
+    if (sharedBoard.host && sharedMatch()) lobby.client.setTablePose(null).catch(() => {});
+    sharedBoard.end();
     placement.end(); state.placementView = null; state.placementPanel = null; state.placementMenu = false; completedHandActions.clear();
     if (state.xrFrame !== null) session.cancelAnimationFrame(state.xrFrame);
     state.session = null; state.space = null; state.xrFrame = null; state.mode = null; state.placed = false; state.xrRendering = null;
@@ -685,7 +795,7 @@
     let session;
     try {
       // This call must stay inside the original button activation, before any await.
-      session = await navigator.xr.requestSession(mode, { optionalFeatures: mode === 'immersive-ar' ? ['local-floor', 'hand-tracking', 'plane-detection', 'anchors'] : ['local-floor', 'hand-tracking'] });
+      session = await navigator.xr.requestSession(mode, { optionalFeatures: mode === 'immersive-ar' ? ['local-floor', 'hand-tracking', 'plane-detection', 'anchors', ...(sharedMatch() ? ['shared'] : [])] : ['local-floor', 'hand-tracking'] });
       gestures.reset(); state.manipulation = null;
       state.session = session; state.mode = mode;
       session.addEventListener('end', () => endSession(session), { once: true });
@@ -701,18 +811,22 @@
       try { state.space = await session.requestReferenceSpace('local-floor'); state.floor = true; }
       catch (_) { state.space = await session.requestReferenceSpace('local'); state.floor = false; }
       if (state.session !== session) throw new Error('Headset session ended during initialization.');
-      placement.begin(session, state.space, { mode, table: state.table, floor: state.floor });
-      state.placementMenu = false; state.placementPanel = null; completedHandActions.clear(); refreshPlacement();
-      state.space.addEventListener('reset', () => { if (session === state.session) { cancelHands(); state.placementPanel = null; if (arPlacement()) { placement.referenceReset(); refreshPlacement(); } else state.recenter = true; } });
-      session.addEventListener('visibilitychange', () => { if (session !== state.session) return; state.previous = null; if (session.visibilityState !== 'visible') cancelHands(); });
+      beginPlacement();
+      state.space.addEventListener('reset', () => { if (session === state.session) { cancelHands(); state.placementPanel = null; if (arPlacement()) { sharedBoard.resetLocal(); placement.referenceReset(); refreshPlacement(); } else state.recenter = true; } });
+      session.addEventListener('visibilitychange', () => { if (session !== state.session) return; state.previous = null; if (session.visibilityState !== 'visible') { cancelHands(); sharedBoard.suspend(); } });
       session.addEventListener('inputsourceschange', event => { if (session !== state.session) return; for (const source of event.removed || []) if (source.hand) { cancelHands(); gestures.remove(source); completedHandActions.delete(source); } });
+      const markStarts = new WeakMap();
       session.addEventListener('selectstart', event => {
         if (session !== state.session || session.visibilityState !== 'visible' || (!state.placed && !arPlacement()) || !event.inputSource.hand) return;
+        if (sharedBoard.marking && sharedBoard.touch) {
+          markStarts.set(event.inputSource, physicalPoint(event.frame, event.inputSource));
+        }
         gestures.start(event.inputSource);
         if (gestures.blocked) { state.previous = null; state.hoverId = null; }
       });
       session.addEventListener('selectend', event => {
         if (session !== state.session || !event.inputSource.hand) return;
+        markStarts.delete(event.inputSource);
         const wasActive = gestures.active, deliberate = completedHandActions.delete(event.inputSource);
         gestures.end(event.inputSource);
         if (wasActive && arPlacement()) { if (deliberate) placement.requestCommit(); else placement.cancelEdit(); refreshPlacement(); }
@@ -722,12 +836,14 @@
         if (event.inputSource.hand && gestures.active && arPlacement()) completedHandActions.add(event.inputSource);
         if (event.inputSource.hand && !gestures.canSelect(event.inputSource)) return;
         const pose = event.frame.getPose(event.inputSource.targetRaySpace, state.space);
-        if (pose) select(M.rayFromMatrix(pose.transform.matrix));
+        const contact = sharedBoard.marking && sharedBoard.touch ?
+          markStarts.get(event.inputSource) || physicalPoint(event.frame, event.inputSource) : null;
+        if (pose) select(M.rayFromMatrix(pose.transform.matrix), contact);
       });
       if (session.supportedFrameRates && Array.from(session.supportedFrameRates).includes(72) && session.updateTargetFrameRate)
         session.updateTargetFrameRate(72).catch(() => log('Preferred 72 Hz unavailable; using browser rate.'));
       state.placed = false; state.previous = null; state.frames = 0; state.intervals = []; state.entering = false;
-      text('xr-status', mode === 'immersive-ar' ? 'Choose an outlined tabletop, or wait for your saved arena to be located.' : 'Select a machine for its Actions menu. Hold both hand pinches to move, turn or resize the arena.'); log(`${mode} started.`);
+      text('xr-status', sharedBoard.active ? 'Same physical table. Use Two marks if automatic alignment is unavailable.' : mode === 'immersive-ar' ? 'Choose an outlined tabletop, or wait for your saved arena to be located.' : 'Select a machine for its Actions menu. Hold both hand pinches to move, turn or resize the arena.'); log(`${mode} started.`);
       state.xrFrame = session.requestAnimationFrame(xrFrame); $('quest-dialog').close?.(); updateUI();
     } catch (error) {
       if (session && state.session === session) { try { await session.end(); } catch (_) { endSession(session); } }
@@ -756,7 +872,7 @@
       settings: state.settings, match: timeline.shown ? { turn: timeline.shown.turn, round: timeline.shown.round, status: timeline.shown.status, winner: timeline.shown.winner, scores: timeline.shown.players.map(p => ({ id: p.id, score: p.score })) } : null,
       human: { player: draft.player, yourTurn: humanTurn(), mode: draft.mode, pending: draft.pending, canCommit: draft.canCommit, decision: draft.decision },
       gesture: { active: gestures.active, blocked: gestures.blocked, phase: gestures.phase },
-      placement: placement.diagnostics(),
+      placement: placement.diagnostics(), sharedTable: sharedBoard.diagnostics(),
       inputs: state.inputs, tableWidthMeters: state.table.scale, error: state.error, logs: state.logs };
   }
   function bind() {

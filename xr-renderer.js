@@ -479,10 +479,11 @@
     }
     if(scene.desktop)return;
     const status=(scene.statusLines||[]).slice(0,5);
-    lines.line([-.5,.035,-.58],[.5,.035,-.58],INK);
+    const face=p=>Core.railPoint(p,scene.railTurns);
+    lines.line(face([-.5,.035,-.58]),face([.5,.035,-.58]),INK);
     status.forEach((label,i)=>{
       const text=String(label).slice(0,62),height=Math.min(i===0?.028:.021,.94/Math.max(1,text.length));
-      lines.text(text,-.47,.36-i*.037,-.58,height,i===0?MINT:WHITE,true);
+      lines.text(text,-.47,.36-i*.037,-.58,height,i===0?MINT:WHITE,true,false,scene.railTurns?face:null);
     });
   }
   function buildInterface(scene){
@@ -494,8 +495,25 @@
     const polygon=value.slice(0,128);
     return polygon.length>=3&&polygon.every(finitePoint)?polygon:[];
   }
-  function appendPlacement(lines,placement){
+  function appendMarks(lines,placement,panel){
+    const a=finitePoint(placement.markA)?placement.markA:null;
+    const hover=finitePoint(placement.markHover)?placement.markHover:null;
+    if(!a&&!hover)return;
+    const basis=panel?.matrix, width=basis?Math.hypot(basis[0],basis[2]):0;
+    const right=Number.isFinite(width)&&width>.001?[basis[0]/width,0,basis[2]/width]:[1,0,0];
+    function mark([x,y,z],label,color){
+      lines.ring(x,y,z,.018,color,12);
+      lines.line([x-.026,y,z],[x+.026,y,z],color);
+      lines.line([x,y,z-.026],[x,y,z+.026],color);
+      lines.text(label,0,.045,0,.024,color,true,true,([u,v])=>[x+right[0]*u,y+v,z+right[2]*u]);
+    }
+    if(a)mark(a,'A',MINT);
+    if(hover)mark(hover,a?'B':'A',a?GOLD:MINT);
+    if(a&&hover)lines.line(a,hover,MINT,GOLD);
+  }
+  function appendPlacement(lines,placement,panel){
     if(!placement)return;
+    appendMarks(lines,placement,panel);
     for(const candidate of (placement.candidates||[]).slice(0,16)){
       const polygon=placementPolygon(candidate.worldPolygon);if(!polygon.length)continue;
       const hovered=placement.hover?.candidate?.id===candidate.id,c=hovered?MINT:[.32,.63,.67,.85];
@@ -525,7 +543,7 @@
   }
   function buildWorld(scene){
     const lines=new Lines();
-    appendPlacement(lines,scene.placement);
+    appendPlacement(lines,scene.placement,scene.worldPanel);
     appendWorldPanel(lines,scene.worldPanel,scene.hoverId);
     for(const ray of scene.rays||[]){if(ray.origin&&ray.end){lines.line(ray.origin,ray.end,ray.color||MINT);const p=ray.end;lines.line([p[0]-.003,p[1],p[2]],[p[0]+.003,p[1],p[2]],WHITE);lines.line([p[0],p[1]-.003,p[2]],[p[0],p[1]+.003,p[2]],WHITE);}}
     for(const hand of scene.hands||[])for(const [a,b] of hand.links||[])if(hand.points[a]&&hand.points[b])lines.line(hand.points[a],hand.points[b],[.6,.83,.85,.7]);
@@ -713,7 +731,7 @@
         const labels=scene.event?.hits?.length&&scene.progress>=.8 ||
           scene.human?.active&&scene.human.mode==='use'&&scene.human.switches?.length ||
           attack?.expected===true&&(attack.hits?.length||attack.friendlyRiskIds?.length||attack.intercepted);
-        const dynamic={game:scene.game,event:scene.event,progress:scene.progress||0,selectedId:scene.selectedId,hoverId:scene.hoverId,human:scene.human,desktop:!!scene.desktop,
+        const dynamic={game:scene.game,event:scene.event,progress:scene.progress||0,selectedId:scene.selectedId,hoverId:scene.hoverId,human:scene.human,desktop:!!scene.desktop,railTurns:scene.railTurns||0,
           viewer:labels&&scene.viewerLocal?Core.normalize(scene.viewerLocal).map(v=>Math.round(v*64)).join(','):null,
           ui:JSON.stringify([(scene.buttons||[]).map(b=>[b.id,b.label,b.x,b.y,b.z,b.width,b.depth,!!b.disabled,!!b.active,b.color,b.frame,!!b.contextual,b.connector]),scene.desktop?null:scene.statusLines||[]])};
         const last=this.lastDynamic;

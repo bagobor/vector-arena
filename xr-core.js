@@ -77,6 +77,26 @@
     return ids.map((id, i) => ({ id, label: labels[i], x: (i % 5 - 2) * .208, z: .59 + Math.floor(i / 5) * .11, width: .19, depth: .085,
       disabled: (id === 'play' && finished) || (id === 'step' && (playing || finished)) || (id === 'exit' && !immersive), active: id === 'play' && playing }));
   }
+  // Positive quarter turns follow the yaw convention of tableMatrix.
+  function railPoint(point, turns) {
+    const [x, y, z] = point;
+    switch (turns & 3) {
+      case 1: return [z, y, -x];
+      case 2: return [-x, y, -z];
+      case 3: return [-z, y, x];
+      default: return point;
+    }
+  }
+  function faceRail(controls, turns) {
+    if (!(turns & 3)) return controls;
+    const right = railPoint([1, 0, 0], turns), up = railPoint([0, 0, -1], turns);
+    return controls.map(button => {
+      // Actor menus already face the viewer in their own frames.
+      if (button.frame) return button;
+      const center = railPoint([button.x, button.y ?? .015, button.z], turns);
+      return { ...button, x: center[0], z: center[2], frame: { center, right, up } };
+    });
+  }
   function buttonFrame(button) {
     if (!button) return null;
     const frame = button.frame, center = frame?.center || [button.x, button.y ?? .015, button.z];
@@ -201,5 +221,5 @@
     get progress() { return this.event ? clamp(this.elapsed / this.duration, 0, 1) : 0; }
     get shown() { return !this.event ? this.game : this.progress < .15 ? this.event.before : this.progress < .8 ? this.event.prepared : this.event.after; }
   }
-  return Object.freeze({ clamp, identity, multiply, transform, normalize, perspective, lookAt, isRigidMatrix, tableMatrix, inverseTable, placement, rayFromMatrix, desktopRay, buttons, buttonFrame, surfaceHeight, pathPosition, machinePose, pick, Timeline });
+  return Object.freeze({ clamp, identity, multiply, transform, normalize, perspective, lookAt, isRigidMatrix, tableMatrix, inverseTable, placement, rayFromMatrix, desktopRay, buttons, faceRail, railPoint, buttonFrame, surfaceHeight, pathPosition, machinePose, pick, Timeline });
 });

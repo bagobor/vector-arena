@@ -132,6 +132,19 @@
       if (current === seat) forget('');
       if (!transport) await leaving;
     }
+    async function setTablePose(pose) {
+      const seat = current, room = seat?.room;
+      if (!room?.settings.sharedTable || room.phase !== 'playing' || room.host !== seat.player)
+        throw new Error('Only the active shared table host can place the arena.');
+      // Sequence LAN writes so a late drag cannot replace a newer position or clear.
+      const publish = async () => {
+        if (current !== seat || seat.room.match !== room.match || seat.room.phase !== 'playing') throw expired();
+        await send(seat, 'table', { match: room.match, pose });
+        await refresh(seat);
+      };
+      seat.tableWrite = (seat.tableWrite || Promise.resolve()).then(publish, publish);
+      return seat.tableWrite;
+    }
     async function command(action, decision, expectedTurn) {
       const seat = current, match = seat?.room?.match;
       if (!seat?.room) throw new Error('Wait for the LAN lobby to connect.');
@@ -146,7 +159,7 @@
       await refresh(seat);
     }
     return {
-      detect: transport ? transport.detect : detect, resume, leave,
+      detect: transport ? transport.detect : detect, resume, leave, setTablePose,
       get player() { return current?.player || 0; },
       get code() { return current?.code || ''; },
       get room() { return current?.room || null; },

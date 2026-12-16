@@ -217,3 +217,18 @@ body:has(#lan-room-link:not([hidden])) .is-local .team-name::before{content:'•
 #lan-dialog input:focus{outline-offset:1px}
 #lan-leave[data-confirm]{color:var(--coral)}
 @media(max-width:430px){#lan-dialog{padding:18px}.play-mode #lan-open svg{display:none}}
+#lan-dialog .table-option{margin-top:-4px}
+.table-option small{margin-left:8px;color:var(--cyan);font:600 .75rem var(--mono)}
+.table-notice,#shared-tip{border-left:2px solid var(--cyan);background:#102a36;padding:10px 12px;margin:10px 0 14px;color:#d3e9f6;line-height:1.4}
+.table-notice strong{color:var(--cyan)}
+.table-notice p:last-child{margin-bottom:0}
+@media(max-height:780px){
+  #lan-dialog{padding-block:14px}
+  #lan-dialog .dialog-header,#lan-dialog #link-mode{margin-bottom:8px}
+  #lan-dialog .form-label,#lan-dialog #lan-settings{margin-top:8px}
+  #lan-dialog .checkbox{margin-block:9px}
+  #lan-dialog #shared-tip{margin:4px 0 8px;padding:5px 9px;line-height:1.25}
+  #lan-dialog #lan-fallback{margin-top:7px}
+  #lan-dialog #lan-fallback summary{padding-top:6px}
+  #lan-dialog input:not([type=checkbox]),#lan-dialog select{height:37px}
+}

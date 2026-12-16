@@ -58,7 +58,7 @@
   }
 
   function hostSession(identity, transport, handlers) {
-    const worker = new root.Worker('rtc-host.js?v=rtc-1');
+    const worker = new root.Worker('rtc-host.js?v=table-1');
     const peers = new Map();
     let owner, closed = false, inboxTimer, outage = false;
     const local = requests(message => worker.postMessage(message), () => {

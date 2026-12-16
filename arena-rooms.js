@@ -2,9 +2,9 @@
 (function (root, factory) {
   'use strict';
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./battle-engine.js'), require('./xr-simulation.js'), require('node:crypto').webcrypto);
-  } else root.ArenaRooms = factory(root.BattleEngine, root.ArenaSimulation, root.crypto);
-})(globalThis, function (Battle, Simulation, crypto) {
+    module.exports = factory(require('./battle-engine.js'), require('./xr-simulation.js'), require('./xr-core.js'), require('node:crypto').webcrypto);
+  } else root.ArenaRooms = factory(root.BattleEngine, root.ArenaSimulation, root.ArenaXRCore, root.crypto);
+})(globalThis, function (Battle, Simulation, Core, crypto) {
   'use strict';
 
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -17,7 +17,30 @@
     if (![2, 3, 4].includes(players) || ![13, 18, 23].includes(size) || ![4, 6, 8].includes(rounds) ||
         !['crossfire', 'open', 'highground'].includes(layout) || typeof features !== 'boolean' ||
         typeof seed !== 'string' || !seed.trim() || seed.length > 80) reject(400, 'Check the match settings.');
-    return { players, size, seed: seed.trim(), layout, rounds, features };
+    const settings = { players, size, seed: seed.trim(), layout, rounds, features };
+    if (input.sharedTable === true) settings.sharedTable = true;
+    return settings;
+  }
+  function relativeMatrix(matrix) {
+    if (!Array.isArray(matrix) || !Core.isRigidMatrix(matrix) || Math.hypot(matrix[12], matrix[13], matrix[14]) > 20)
+      reject(400, 'Invalid relative table transform.');
+    return [...matrix];
+  }
+  function tablePoseFor(pose) {
+    if (pose === null) return null;
+    const { scale, shared, marks } = pose || {};
+    if (!Number.isFinite(scale) || scale < .7 || scale > 1.8 || (shared == null && marks == null))
+      reject(400, 'A valid table size and alignment reference are required.');
+    if (shared != null && (typeof shared.id !== 'string' || !/^[a-f0-9]{64}$/.test(shared.id)))
+      reject(400, 'Invalid shared space digest.');
+    if (marks != null && (!Number.isFinite(marks.distance) || marks.distance < .2 || marks.distance > 3))
+      reject(400, 'Invalid table marker spacing.');
+    // Forward only relative transforms. Local anchors, plane geometry and hands stay on the device.
+    return {
+      scale,
+      shared: shared == null ? null : { id: shared.id, matrix: relativeMatrix(shared.matrix) },
+      marks: marks == null ? null : { distance: marks.distance, matrix: relativeMatrix(marks.matrix) }
+    };
   }
   function newGame(settings) {
     // Use the same level generation and battle setup as a solo match.
@@ -32,6 +55,7 @@
     const phase = !game ? 'lobby' : game.status === 'finished' ? 'finished' : 'playing';
     const players = seats.map((seat, i) => ({ id: i + 1, name: seat ? seat.name : 'AI', ai: !seat }));
     const result = { revision, match, phase, host, settings, players };
+    if (settings.sharedTable) result.tablePose = room.tablePose;
     if (game) {
       const gap = Number.isInteger(request.turn) ? game.turn - request.turn : -1;
       if (request.match !== match || gap < 0 || gap > room.events.length)
@@ -74,8 +98,11 @@
     }
     function leave(room, index) {
       room.seats[index] = null;
+      if (room.host === index + 1) {
+        room.host = peerHost ? 0 : room.seats.findIndex(Boolean) + 1;
+        room.tablePose = null;
+      }
       changed(room);
-      if (room.host === index + 1) room.host = peerHost ? 0 : room.seats.findIndex(Boolean) + 1;
       if (room.host) scheduleAI(room);
       else {
         clearTimeout(room.timer);
@@ -111,7 +138,7 @@
             code = Array.from(crypto.getRandomValues(new Uint8Array(6)), n => CODE_CHARS[n % CODE_CHARS.length]).join('');
           } while (rooms.has(code));
         }
-        const room = { code, settings, seats: Array(settings.players).fill(null), host: 1, revision: 0, match: 0, events: [], game: null };
+        const room = { code, settings, seats: Array(settings.players).fill(null), host: 1, revision: 0, match: 0, events: [], game: null, tablePose: null };
         const identity = join(room, request.name);
         rooms.set(code, room);
         return identity;
@@ -140,6 +167,13 @@
           room.game = null;
           room.events = [];
         }
+        room.tablePose = null;
+        changed(room);
+      } else if (action === 'table') {
+        if (room.host !== index + 1) reject(403, 'Only the host can place the shared table.');
+        if (!room.settings.sharedTable || room.game?.status !== 'running' || match !== room.match)
+          reject(409, 'Shared placement is unavailable for this match.');
+        room.tablePose = tablePoseFor(request.pose);
         changed(room);
       } else if (action === 'preview' || action === 'human') {
         const game = room.game;

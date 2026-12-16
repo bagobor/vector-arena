@@ -8,23 +8,25 @@
   <title>Vector Arena — Play</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 29 10v13L16 30 3 23V10zM3 10l13 7 13-7M16 17v13' fill='none' stroke='%2362e5de' stroke-width='2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="arena.css?v=visuals-1">
-  <link rel="stylesheet" href="xr.css?v=rtc-1">
+  <link rel="stylesheet" href="xr.css?v=table-1">
   <script defer src="generator.js"></script>
   <script defer src="machine-models.js"></script>
   <script defer src="battle-engine.js?v=tactics-1"></script>
-  <script defer src="xr-core.js?v=tactics-1"></script>
+  <script defer src="xr-core.js?v=table-1"></script>
   <script defer src="xr-surfaces.js?v=anchors-1"></script>
-  <script defer src="xr-placement.js?v=anchors-1"></script>
-  <script defer src="xr-renderer.js?v=tactics-1"></script>
+  <script defer src="xr-placement.js?v=table-1"></script>
+  <script defer src="xr-alignment.js?v=table-1"></script>
+  <script defer src="xr-table-sync.js?v=table-1"></script>
+  <script defer src="xr-renderer.js?v=table-1"></script>
   <script defer src="xr-human.js?v=tactics-1"></script>
   <script defer src="xr-gestures.js?v=anchors-1"></script>
   <script defer src="arena-icons.js?v=visuals-1"></script>
   <script defer src="arena-ui.js?v=lan-1"></script>
-  <script defer src="arena-lan.js?v=pages-1"></script>
+  <script defer src="arena-lan.js?v=table-1"></script>
   <script defer src="rtc-link.js?v=rtc-1"></script>
-  <script defer src="rtc-client.js?v=pages-1"></script>
-  <script defer src="lan-lobby.js?v=pages-1"></script>
-  <script defer src="xr-app.js?v=rtc-1"></script>
+  <script defer src="rtc-client.js?v=table-1"></script>
+  <script defer src="lan-lobby.js?v=table-1"></script>
+  <script defer src="xr-app.js?v=table-1"></script>
 </head>
 <body class="play-mode">
   <header class="game-header">
@@ -126,6 +128,8 @@
         <label for="lan-seed" class="form-label">Match seed</label>
         <input id="lan-seed" maxlength="80" required spellcheck="false">
         <label class="checkbox"><input id="lan-features" type="checkbox"> Skill pickups &amp; interactive devices</label>
+        <label class="checkbox table-option"><input id="lan-shared-table" type="checkbox"><span>Same physical table <small>Quest AR</small></span></label>
+        <p class="fine-print" id="shared-tip" hidden>The host places one arena in passthrough. Use two marks if headsets disagree.</p>
       </div>
       <div id="lan-join" hidden>
         <label for="lan-code" class="form-label">Room code</label>
@@ -143,6 +147,7 @@
         <select id="lan-address" hidden aria-label="Network address"></select>
       </div>
       <p id="lan-description"></p>
+      <p class="fine-print table-notice" id="table-notice" hidden></p>
       <ol id="lan-seats"></ol>
       <p class="fine-print" id="lan-explain"></p>
       <div class="lan-actions"><button class="outline-button" id="lan-leave">Leave room</button><button id="lan-start" class="primary">Start match</button></div>
@@ -158,14 +163,18 @@
   <dialog id="quest-dialog" aria-labelledby="launch-title">
     <div class="dialog-header"><h2 id="launch-title">Quest XR</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
     <div class="launch-buttons"><button id="enter-ar" class="primary" disabled><span>Checking…</span></button><button id="enter-vr" disabled><span>Checking…</span></button></div><p id="xr-status" class="status-message" role="status" aria-live="polite">Checking this browser’s WebXR capabilities…</p><dl class="capabilities"><div><dt>Passthrough</dt><dd id="support-ar">Checking</dd></div><div><dt>Immersive VR</dt><dd id="support-vr">Checking</dd></div><div><dt>Hand input</dt><dd id="support-hands">Detected in session</dd></div></dl>
-    <p>Open this page in Quest Browser. Choose passthrough for your room or VR for a dark background.</p>
-    <p>Point and pinch to select. Hold both pinches to move the arena, twist to rotate, or spread your hands to resize. Release both hands before selecting again.</p>
+    <div class="table-notice" id="xr-shared" hidden>
+      <strong>Same physical table</strong><p id="xr-shared-role" class="fine-print"></p>
+      <p class="fine-print">If the headsets disagree, everyone can use <strong>Two marks</strong>. Mark A at the center, then B at least 20 cm toward the Cyan side. Use the same points in the same order.</p>
+    </div>
+    <p id="xr-general">Open this page in Quest Browser. Choose passthrough for your room or VR for a dark background.</p>
+    <p id="xr-gesture-help">Point and pinch to select. Hold both pinches to move the arena, twist to rotate, or spread your hands to resize. Release both hands before selecting again.</p>
     <details><summary>Physical table and saved placement</summary>
       <p id="placement-status" class="status-message" role="status" aria-live="polite">Enter passthrough to find a table or restore a saved position.</p>
         <div class="placement-controls" role="group" aria-label="Physical table placement"><button id="find-table" type="button" disabled>Find table</button><button id="scan-room" type="button" disabled>Scan room</button><button id="manual-placement" type="button" disabled>Place manually</button><button id="save-placement" type="button" disabled>Save position</button><button id="retry-placement" type="button" disabled>Retry saved</button><button id="forget-placement" type="button" disabled>Forget saved placement</button></div>
         <p class="fine-print">Mark a table or desk in Quest room setup. In passthrough, allow room access if prompted, then aim and pinch an outlined table to anchor the arena. Detection and saved anchors depend on headset support.</p>
         <p class="fine-print">A saved position can restore on the same headset, browser profile and site. While locating it, the arena stays hidden and paused. Use Place manually if needed. If the physical table moves, find or scan it again.</p>
-        <p class="fine-print">Only the anchor handle and table scale are saved on this device; room data is not uploaded. Clearing site data or private browsing can prevent restoration.</p>
+        <p class="fine-print">Saved anchors stay on this headset. In same-table matches, the host shares a relative board position and scale with the room. The game keeps room scans and hand positions on the device.</p>
 
     </details>
     <details><summary>Session diagnostics</summary><dl class="diagnostics"><div><dt>Session</dt><dd id="session-status">Desktop preview</dd></div><div><dt>Placement</dt><dd id="placement-mode">Desktop · manual preview</dd></div><div><dt>Input</dt><dd id="input-status">Mouse / touch</dd></div><div><dt>Table</dt><dd id="gesture-status">Two hands: pinch and hold to move, turn or resize.</dd></div><div><dt>Rendering</dt><dd id="perf-status">Waiting for frame…</dd></div></dl><button id="export-diagnostics">Export diagnostics</button><p class="fine-print">Sparse wireframes, no bloom. Headset performance and power use still need measurement on the device.</p></details>
@@ -178,6 +187,8 @@
     <div class="dialog-header"><h2>How to play</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
     <h3>Multiplayer</h3><p>Choose Rooms on one Quest or computer. Create a room and send friends the code or invite link. After they join, start the match and enter Quest XR. Keep the host tab open and awake. AI plays any open squads.</p>
     <p>In direct play, the room service exchanges connection details. Players send turns to the host over WebRTC. For offline LAN play, run the included LAN server and open its Wi-Fi address on each device.</p>
+    <h3>One physical table</h3><p>The host checks Same physical table during room creation. Start the match, then enter passthrough on each Quest. Only the host can move or resize the shared arena. Players sitting on different sides see controls facing them.</p>
+    <p>For manual alignment, place two visible marks on the surface. In Table setup, everyone selects Two marks and points at the same A and B in order. If no table outline appears, pinch with your index fingertip on each mark. Choose Local only to use your own placement.</p>
     <h3>Win the relay</h3><p>Score a point for each enemy knockout. Hold the center or a neighboring capture cell alone at round end for two points, or one in a duel. The last surviving squad wins. Otherwise the highest score among surviving squads wins.</p>
     <h3>Plan your turn</h3><p>Choose a cyan machine, then a highlighted cell. Pick Attack to aim from that position. Press Confirm turn to commit the plan. Hold keeps the machine in place.</p>
     <p>The ram fights up close. The rover hits the first unit or obstacle in its path. The crawler lobs a shell 4–10 cells and can miss.</p>

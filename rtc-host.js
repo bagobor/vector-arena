@@ -4,7 +4,7 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(require('./arena-rooms.js'));
   } else {
-    importScripts('xr-simulation.js?v=rtc-1', 'arena-rooms.js?v=rtc-1');
+    importScripts('xr-simulation.js?v=rtc-1', 'xr-core.js?v=table-1', 'arena-rooms.js?v=table-1');
     const host = factory(root.ArenaRooms).create(message => root.postMessage(message));
     root.onmessage = event => host.receive(event.data);
   }

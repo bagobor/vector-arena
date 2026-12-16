@@ -7,16 +7,21 @@
     const dialog = $('lan-dialog'), form = $('lan-form'), status = $('lan-status');
     const invite = new URL(location.href).searchParams.get('room');
     let joining = false, busy = false, network = null, phase = null, offline = '';
+    let rosterKey;
     const handlers = {
       status(message) { status.textContent = message; },
       update(data) {
         const previous = phase;
         phase = data.phase;
         if (!previous) status.textContent = '';
-        delete $('lan-leave').dataset.confirm;
-        if (phase === 'lobby' && !dialog.open) dialog.showModal();
-        if (phase === 'playing' && previous !== phase && dialog.open) dialog.close();
-        renderRoom();
+        const key = JSON.stringify([phase, data.match, data.host, data.players]);
+        if (key !== rosterKey) {
+          rosterKey = key;
+          delete $('lan-leave').dataset.confirm;
+          if (phase === 'lobby' && !dialog.open) dialog.showModal();
+          if (phase === 'playing' && previous !== phase && dialog.open) dialog.close();
+          renderRoom();
+        }
         callbacks.update(data);
       },
       offline(message) {
@@ -32,7 +37,7 @@
         callbacks.connection(true);
       },
       left(reason) {
-        phase = null; offline = ''; delete $('lan-leave').dataset.confirm;
+        rosterKey = null; phase = null; offline = ''; delete $('lan-leave').dataset.confirm;
         dialog.close(); renderRoom(); callbacks.left();
         if (reason) { open().then(() => { status.textContent = reason; }); }
       }
@@ -59,6 +64,7 @@
         labels.push(label);
       }
       $('lan-settings').replaceChildren(...labels);
+      $('lan-shared-table').checked = false; $('shared-tip').hidden = true;
       $('lan-seed').value = $('seed').value; $('lan-features').checked = $('features').checked;
     }
     function setInvite() {
@@ -140,6 +146,9 @@
         $('lan-explain').textContent = ''; return;
       }
       const s = room.settings;
+      $('table-notice').hidden = !s.sharedTable;
+      $('table-notice').textContent = host ? 'Same physical table · Enter passthrough and place the board for everyone.' :
+        'Same physical table · In passthrough, your board will follow the host.';
       $('lan-title').textContent = waiting ? 'Match lobby' : 'Room ' + client.code;
       $('lan-description').textContent = `${$('layout').querySelector('option[value="' + s.layout + '"]').text} · ${s.size} × ${s.size} · ${s.rounds} rounds`;
       $('lan-explain').textContent = waiting ? host ? 'AI takes any open seats when you start.' : 'Waiting for the host to start the match.' :
@@ -167,6 +176,9 @@
       catch (error) { status.textContent = error.message; }
       finally { busy = false; $('lan-join-tab').disabled = $('lan-create-tab').disabled = $('lan-submit').disabled = false; $('lan-start').disabled = !!offline; }
     }
+    $('lan-shared-table').addEventListener('change', () => {
+      $('shared-tip').hidden = !$('lan-shared-table').checked;
+    });
     form.addEventListener('submit', e => {
       e.preventDefault();
       const name = $('lan-name').value.trim();
@@ -174,7 +186,7 @@
       if (joining) return run(() => client.join(name, $('lan-code').value));
       const value = id => $('lan-' + id).value;
       run(() => client.create(name, { players: +value('players'), size: +value('size'), rounds: +value('rounds'),
-        layout: value('layout'), seed: value('seed').trim(), features: $('lan-features').checked }));
+        layout: value('layout'), seed: value('seed').trim(), features: $('lan-features').checked, sharedTable: $('lan-shared-table').checked }));
     });
     dialog.addEventListener('close', () => {
       delete $('lan-leave').dataset.confirm;

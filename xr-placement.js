@@ -83,6 +83,7 @@
     }
     begin(session, space, options = {}) {
       this.end(); this.session = session; this.space = space; this.mode = options.mode; this.floor = !!options.floor;
+      this.sessionOnly = !!options.sessionOnly;
       this.table = copyTable(options.table); this.source = 'manual'; this.saved = false;
       this.hasPlacement = false;
       this.readyMessage = null; this.scale = null;
@@ -92,7 +93,7 @@
       this._readRecord();
       if (!this.active) { this.phase = 'inactive'; return this.view(); }
       this.phase = 'searching'; this.message = this.storageIssue || 'Look for a detected table or desk. Point and pinch to place the arena.';
-      if (this.record) this.retrySaved();
+      if (this.record && !this.sessionOnly) this.retrySaved();
       return this.view();
     }
     retrySaved() {
@@ -228,6 +229,9 @@
       Promise.resolve(operation).then(async anchor=>{
         if(!this._current(token)){this._cleanup(anchor,session);return;}
         if(!anchor?.anchorSpace)throw new Error('Created anchor has no tracking space.');
+        if(this.sessionOnly){
+          this._adopt(anchor,null,plan,false,'Shared table anchored for this session.');return;
+        }
         if(!this.storage||typeof anchor.requestPersistentHandle!=='function'){
           this._adopt(anchor,null,plan,false,'Arena anchored for this session only; persistent storage is unavailable.');return;
         }
@@ -326,7 +330,7 @@
         canScan:this.active&&feature(this.session,'plane-detection')&&typeof this.session.initiateRoomCapture==='function'&&!this.scanAttempted&&!this.scanPending,
         canForget:this.active&&!!this.record&&!this.pendingForget.has(this.record.handle)&&typeof this.session.deletePersistentAnchor==='function'&&this.phase!=='forgetting',
         canRetry:this.active&&!!this.record&&!this.pendingForget.has(this.record.handle)&&typeof this.session.restorePersistentAnchor==='function'&&!['restoring','committing'].includes(this.phase),
-        canSave:this.active&&this.hasPlacement&&!this.referenceInvalid&&!!this.table&&!!this.storage&&feature(this.session,'anchors')&&this.createSupported!==false&&
+        canSave:this.active&&!this.sessionOnly&&this.hasPlacement&&!this.referenceInvalid&&!!this.table&&!!this.storage&&feature(this.session,'anchors')&&this.createSupported!==false&&
           (!this.anchor||typeof this.anchor.requestPersistentHandle==='function')&&['placed','surface','manual'].includes(this.phase),
         scanPending:this.scanPending };
     }
