@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080f16">
+  <meta name="description" content="Watch autonomous robot squads battle across procedural wireframe arenas. An HTML5 tactical artillery prototype.">
+  <title>Vector Arena — Watch</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 29 10v13L16 30 3 23V10zM3 10l13 7 13-7M16 17v13' fill='none' stroke='%2362e5de' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="arena.css?v=visuals-1">
+  <link rel="stylesheet" href="battle.css?v=visuals-1">
+  <script defer src="generator.js"></script>
+  <script defer src="machine-models.js"></script>
+  <script defer src="renderer.js?v=neon-3"></script>
+  <script defer src="battle-engine.js?v=tactics-1"></script>
+  <script defer src="battle-renderer.js?v=neon-3"></script>
+  <script defer src="arena-icons.js?v=visuals-1"></script>
+  <script defer src="arena-ui.js?v=lan-1"></script>
+  <script defer src="battle-app.js?v=tactics-1"></script>
+</head>
+<body class="watch-mode">
+  <header class="game-header">
+    <div class="brand"><i data-art="brand"></i><h1>VECTOR <span>ARENA</span></h1></div>
+    <nav aria-label="Game modes"><a href="xr.html" id="xr-link"><i data-art="play"></i>Play</a><a href="watch.html" id="watch-link" aria-current="page"><i data-art="watch"></i>Watch</a><a href="lab.html" id="lab-link"><i data-art="lab"></i>Level lab</a></nav>
+    <div class="header-actions">
+      <button class="icon-button" data-open="help-dialog" title="How to play" aria-label="How to play"><i data-art="help"></i></button>
+      <button data-open="squads-dialog" class="outline-button" aria-label="Squads"><i data-art="cards"></i><span>Squads</span></button>
+      <button id="setup-open" class="primary"><i data-art="plus"></i>New match</button>
+    </div>
+  </header>
+  <main class="game-layout">
+    <section class="field" aria-label="Live AI battle">
+      <div class="score-ribbon"><div class="round-indicator"><span id="round-label">Round</span><strong id="round-number">01 / 06</strong></div><div id="scoreboard" aria-label="Inspect squads"></div></div>
+      <div id="battle-viewport" class="game-view">
+        <div class="field-identity">
+          <div class="location"><i data-art="map"></i><strong id="map-title">Crossfire</strong><span id="map-info">13 × 13</span></div>
+          <div class="relay"><i data-art="relay"></i><span>Relay</span><strong id="relay-state">Unclaimed</strong><span id="relay-value"></span></div>
+        </div>
+        <canvas id="battle-canvas" tabindex="0" aria-label="AI-only robot battle. Drag to pan, scroll to zoom, and click a robot to inspect it."></canvas>
+        <div id="canvas-loading" class="canvas-loading"><span class="loading-ring"></span><strong>Initializing combat systems</strong><small>Generating the arena and planning the first move…</small></div>
+        <div id="outcome" class="result" hidden><span id="outcome-eyebrow">MATCH COMPLETE</span><h2 id="outcome-title">Squad victory</h2><p id="outcome-detail"></p><div id="outcome-scores" class="outcome-scores"></div><div class="outcome-actions"><button id="outcome-rematch" class="mint-button">Rematch</button><button id="outcome-new" class="outline-button">New arena</button></div></div>
+        <div id="turn-feedback" class="turn-feedback" role="status" hidden><strong id="feedback-title"></strong><span id="feedback-detail"></span></div>
+        <div id="battle-error" class="battle-error" role="alert" hidden></div>
+
+        <div class="field-bottom">
+          <div class="view-tabs segmented" role="tablist" aria-label="Camera view"><button id="view-iso" role="tab" aria-selected="true" class="active">Isometric</button><button id="view-top" role="tab" aria-selected="false">Top-down</button></div>
+          <div class="view-tools"><label><input id="show-effects" type="checkbox" checked> VFX</label><label><input id="show-grid" type="checkbox" checked> Grid</label></div>
+          <div class="camera-kit" role="group" aria-label="Camera">
+          <button id="camera-rotate" aria-label="Rotate view" title="Rotate view"><i data-art="rotate"></i></button>
+          <button id="camera-minus" aria-label="Zoom out" title="Zoom out"><i data-art="minus"></i></button>
+          <button id="camera-plus" aria-label="Zoom in" title="Zoom in"><i data-art="plus"></i></button>
+          <button id="camera-reset" aria-label="Reset camera" title="Reset camera"><i data-art="focus"></i></button>
+        </div>
+        </div>
+      </div>
+    </section>
+    <aside class="sidebar" aria-label="Battle details">
+      <section class="live-turn">
+        <div class="section-label"><span><i id="broadcast-dot"></i><span id="broadcast-status">AI live</span></span><span class="tiny-meta">Turn <span id="turn-number"></span></span></div>
+        <div class="action-strip"><span id="actor-symbol"></span><strong id="actor-title">Preparing squads</strong></div>
+        <p id="actor-subtitle"></p>
+        <div class="phase-steps"><span id="phase-start" data-phase="think">Think</span><i></i><span data-phase="move">Move</span><i></i><span data-phase="fire">Act</span><i></i><span data-phase="impact">Resolve</span></div>
+        <div class="action-progress"><span id="turn-progress"></span></div>
+      </section>
+      <section class="inspector">
+        <div class="section-label"><span>Unit intel</span><button id="clear-inspector" class="quiet-button">Follow active</button></div>
+        <div id="unit-info"></div>
+      </section>
+      <section class="skill-deck">
+        <div class="section-label"><strong id="hand-owner">Skill cards</strong><span class="tiny-meta" id="hand-count"></span></div><div id="skill-cards" class="skill-cards"></div>
+        <p id="hand-rule" class="sr-only"></p>
+      </section>
+      <section class="feed-panel">
+        <div class="section-label"><span>Combat feed</span><button id="open-log" class="quiet-button" data-open="log-dialog">Full log</button></div>
+        <ol id="combat-feed"></ol>
+      </section>
+    </aside>
+  </main>
+  <footer class="control-deck">
+    <div class="transport"><button id="play-pause" class="primary" disabled><i id="play-icon" data-art="pause"></i><span id="play-label">Pause</span></button>
+      <button id="step-turn" disabled title="Next turn" aria-label="Next turn"><i data-art="step"></i><span>Next turn</span></button>
+      <button id="restart" disabled title="Restart" aria-label="Restart"><i data-art="rotate"></i><span>Restart</span></button>
+      <div class="speed-controls segmented" role="group" aria-label="Battle speed"><button data-speed="0.5">½×</button><button data-speed="1" class="active" aria-pressed="true">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></div></div>
+
+    <div class="control-meta"><span id="seed-label"></span><span id="spectator-label">Spectator mode</span></div>
+    <button id="log-open" class="outline-button" data-open="log-dialog" aria-label="Match log"><i data-art="log"></i><span>Match log</span></button>
+    <span id="game-status" class="sr-only" role="status"></span>
+  </footer>
+  <dialog id="squads-dialog" aria-label="Squads">
+    <div class="dialog-header"><h2>Squads</h2><span class="eyebrow" id="alive-count"></span><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
+    <div id="squads"></div>
+  </dialog>
+  <dialog id="log-dialog" aria-label="Match log">
+    <div class="dialog-header"><h2>Match log</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
+    <div class="match-stats"><div><span>ATTACKS</span><strong id="attacks-stat">0</strong></div><div><span>ELIMINATED</span><strong id="kills-stat">0</strong></div><div><span>CARDS FOUND</span><strong id="pickups-stat">0</strong></div></div>
+
+    <div class="section-label"><span>AI decision</span><span id="decision-player"></span></div>
+    <h3 id="decision-style"></h3><strong id="decision-action"></strong><p id="decision-reason"></p>
+    <div class="section-label"><span>Combat history</span><span id="feed-count"></span></div>
+    <ol id="full-feed"></ol><button id="export-log" class="outline-button" disabled>Export match log</button>
+  </dialog>
+  <dialog id="help-dialog" aria-label="Watch a match">
+    <div class="dialog-header"><h2>Watch a match</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
+    <p>Drag the field to pan and scroll to zoom. Select a machine to inspect its armor, range and health. Use Follow active to track the current machine.</p>
+    <p>Press Space to pause or resume. Press the right arrow key while paused to advance one turn.</p>
+    <h3><span id="map-name"></span> · <span id="map-size"></span></h3><p id="map-summary"></p>
+    <p>Each enemy knockout earns one point. Hold the gold relay alone at the end of a round for one point in a duel or two points with more squads.</p>
+    <p id="staging-key">Use linked pads to cross the arena. A jump spends the rest of the move.</p>
+    <p>Repair restores up to 40 HP. Shield halves the next hit. Empower boosts the next attack by 25%.</p>
+  </dialog>
+  <dialog id="setup-dialog"><form id="setup-form"><div class="dialog-header"><span class="section-label">Spectator mode</span><button id="setup-close" type="button" aria-label="Close match setup">×</button></div><h2>New match</h2><p>Watch two to four AI squads fight for the relay.</p>
+    <fieldset><legend>AI squads</legend><div class="player-options"><label><input type="radio" name="players" value="2"><span>2 players</span></label><label><input type="radio" name="players" value="3"><span>3 players</span></label><label><input type="radio" name="players" value="4" checked><span>4 players</span></label></div></fieldset>
+    <label class="form-label" for="battle-seed">Match seed</label><div class="seed-control"><input id="battle-seed" value="NEON-ARENA" maxlength="80" required spellcheck="false"><button id="randomize-seed" type="button" title="Randomize seed" aria-label="Randomize seed">↻</button></div>
+    <div class="setup-columns"><div><label class="form-label" for="arena-size">Arena size</label><select id="arena-size"><option value="13" selected>Compact · 13 × 13</option><option value="18">Standard · 18 × 18</option><option value="23">Large · 23 × 23</option></select></div><div><label class="form-label" for="arena-layout">Terrain</label><select id="arena-layout"><option value="crossfire" selected>Crossfire</option><option value="highground">High ground</option><option value="open">Open circuit</option></select></div></div>
+    <label class="form-label rounds-label" for="match-rounds">Regulation rounds</label><select id="match-rounds"><option value="4">4 rounds · quick clash</option><option value="6" selected>6 rounds · standard</option><option value="8">8 rounds · extended</option></select>
+    <label class="feature-toggle"><input id="enable-features" type="checkbox" checked><span>Skill-card pickups &amp; optional devices</span></label><details class="setup-note"><summary>Scoring and rules</summary><strong>One card, then one machine activation</strong><span>Start with Repair, Shield and Empower. Play at most one card before moving; collected cards wait until your next turn. Hold the relay alone at round end for 1 point in a duel or 2 points with 3–4 squads. Each enemy knockout scores 1 point. Highest surviving squad score after the final round wins; the last surviving squad wins early.</span><span>Large arenas include shared staging links to combat fronts away from the relay. Every machine can use them; jumping consumes the remaining movement budget.</span><span>On 23 × 23 arenas with four squads, tied leaders trigger up to two complete overtime rounds. Everyone still online gets a turn; unresolved ties remain draws.</span></details><button id="launch-match" class="mint-button" type="submit">Launch AI match</button>
+  </form></dialog>
+</body>
+</html>

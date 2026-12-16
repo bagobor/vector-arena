@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080f16">
+  <meta name="description" content="Generate and inspect sparse tactical arenas for 2–4 players with seeded Wave Function Collapse.">
+  <title>Vector Forge — Arena Generator</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 29 10v13L16 30 3 23V10zM3 10l13 7 13-7M16 17v13' fill='none' stroke='%2362e5de' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="generator.js"></script>
+  <script defer src="machine-models.js"></script>
+  <script defer src="renderer.js?v=neon-3"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 35 12v17l-15 8L5 29V12ZM5 12l15 9 15-9M20 21v16"/><path d="m12 8 16 9" class="dim"/></svg><div><div class="brand-title">VECTOR <span>FORGE</span><sup>01</sup></div><p>PROCEDURAL ARENA LABORATORY</p></div></div>
+    <div class="header-center"><span class="status-dot"></span> HTML5 · SIMPLE-TILED WFC</div>
+    <div class="header-actions"><a class="text-button" href="watch.html">← AI arena</a><button id="about-open" class="text-button">How it works <span aria-hidden="true">↗</span></button><button id="export-json" class="secondary-button" disabled><span aria-hidden="true">↓</span> Export JSON</button></div>
+  </header>
+  <main class="workspace">
+    <aside class="controls-panel">
+      <div class="panel-eyebrow"><span>01 / CONFIGURATION</span><span class="micro-tag">LOCAL</span></div>
+      <h1>Build the battlefield.</h1><p class="panel-intro">Sparse geometry. Shared ground.<br>A new tactical possibility.</p>
+      <form id="config-form">
+        <fieldset><legend>Players <span class="field-note">3 units per squad</span></legend><div class="segmented player-options" role="group" aria-label="Number of players"><label><input type="radio" name="players" value="2"><span>2</span></label><label><input type="radio" name="players" value="3"><span>3</span></label><label><input type="radio" name="players" value="4" checked><span>4</span></label></div></fieldset>
+        <fieldset><legend>Generation seed</legend><div class="seed-control"><input id="seed" name="seed" type="text" value="NEON-004" maxlength="80" spellcheck="false" aria-label="Generation seed" required><button id="random-seed" type="button" title="New random seed and generate" aria-label="Randomize seed">↻</button></div><p class="field-help">Same settings, same geometry.</p></fieldset>
+        <fieldset><legend>Arena size</legend><select id="size" name="size"><option value="13">Compact · 13 × 13</option><option value="18" selected>Standard · 18 × 18</option><option value="23">Expansive · 23 × 23</option></select></fieldset>
+        <fieldset class="range-field"><legend><label for="obstacles">Obstacle density</label><output id="obstacles-value" for="obstacles">38%</output></legend><input id="obstacles" type="range" min="0" max="80" value="38" step="1"><div class="range-labels"><span>OPEN LANES</span><span>MORE COVER</span></div></fieldset>
+        <fieldset class="range-field"><legend><label for="elevation">Elevation</label><output id="elevation-value" for="elevation">30%</output></legend><input id="elevation" type="range" min="0" max="80" value="30" step="1"><div class="range-labels"><span>FLAT</span><span>MORE LEDGES</span></div></fieldset>
+        <label class="switch-row"><span><strong>Interactive markers</strong><small>Pickups, cells &amp; traversal devices</small></span><input id="features" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label>
+        <div class="preset-block"><span class="small-label">QUICK START</span><div class="preset-buttons"><button type="button" data-preset="open">Open</button><button type="button" data-preset="balanced" class="active">Balanced</button><button type="button" data-preset="fortified">Fortified</button></div></div>
+      </form>
+      <div class="generate-bar">
+        <button id="generate" class="primary-button" form="config-form" type="submit"><span class="generate-icon" aria-hidden="true">✧</span><span id="generate-label">Generate arena</span><span aria-hidden="true">↗</span></button>
+        <p id="config-hint" class="config-hint">Ready for your next experiment.</p>
+      </div>
+      <div class="scope-note"><span class="scope-icon">◇</span><p><strong>Geometry prototype</strong>Spawn layouts and feature placements. Combat and multiplayer are not simulated.</p></div>
+    </aside>
+    <section class="stage-panel" aria-label="Arena preview">
+      <div class="stage-toolbar"><div class="view-tabs" role="tablist" aria-label="Camera view"><button id="view-iso" role="tab" aria-selected="true" class="active">Isometric</button><button id="view-top" role="tab" aria-selected="false">Top-down</button></div><div class="camera-actions"><button id="rotate" title="Rotate 90 degrees" aria-label="Rotate view">↻</button><span class="tool-divider"></span><button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button><button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button><button id="reset-camera" title="Reset camera" aria-label="Reset camera">⌖</button><button id="export-png" title="Save arena PNG" aria-label="Export preview PNG" disabled>↓</button></div></div>
+      <div class="canvas-wrap" id="canvas-wrap"><canvas id="arena-canvas" tabindex="0" aria-label="Generated arena. Drag to pan, scroll to zoom. Use arrow keys to inspect tiles; plus and minus to zoom."></canvas><div class="stage-meta"><span id="level-label">ARENA / —</span><span id="level-badge">WAITING FOR GENERATION</span></div><div class="canvas-corner top-left"></div><div class="canvas-corner bottom-right"></div><div class="canvas-help"><span>DRAG TO PAN</span><i>·</i><span>SCROLL TO ZOOM</span><i>·</i><span>CLICK TO INSPECT</span></div><div id="generation-overlay" class="generation-overlay" hidden><span class="loading-ring"></span><strong>Collapsing possibilities</strong><span>Solving tile constraints &amp; checking routes…</span></div></div>
+      <div class="playback"><button id="replay" class="replay-button" disabled><span id="replay-icon" aria-hidden="true">▷</span><span id="replay-label">Replay collapse</span></button><button id="step" class="step-button" title="One collapse observation" aria-label="Step collapse forward" disabled>▹|</button><input id="timeline" type="range" min="0" max="1" value="1" aria-label="Collapse replay progress" disabled><span id="step-count" class="mono">— / —</span></div>
+      <div class="layer-toolbar"><span class="small-label">LAYERS</span><label><input type="checkbox" data-layer="units" checked> Squads</label><label><input type="checkbox" data-layer="features" checked> Features</label><label><input type="checkbox" data-layer="grid"> Grid</label><label><input type="checkbox" data-layer="connections"> Routes</label><label><input type="checkbox" data-layer="heatmap"> Entropy</label></div>
+      <div class="telemetry"><div><span class="small-label">OBSERVATIONS</span><strong id="metric-collapses">—</strong></div><div><span class="small-label">PROPAGATIONS</span><strong id="metric-propagations">—</strong></div><div><span class="small-label">RESTARTS</span><strong id="metric-restarts">—</strong></div><div><span class="small-label">GENERATION</span><strong id="metric-time">—</strong></div></div>
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+    </section>
+    <aside class="inspection-panel">
+      <section class="audit-section"><div class="panel-eyebrow">02 / VALIDATION</div><div id="validation-status" class="validation-status"><span class="status-dot"></span>Awaiting geometry</div><div class="audit-row"><span>Reachable terrain</span><strong id="reachable">—</strong></div><div class="audit-bar"><span id="reachable-bar"></span></div><div class="audit-row"><span>Spawn route balance <button class="info-dot" title="A distance-based heuristic, not a guarantee of competitive balance." aria-label="Spawn balance is a route-distance heuristic">i</button></span><strong id="balance">—</strong></div><div class="audit-bar balance"><span id="balance-bar"></span></div><p id="validation-note" class="subtle">Local constraints + global reachability.</p><div id="team-list" class="team-list"></div></section>
+      <section class="inspect-section"><div class="panel-eyebrow">03 / TILE INSPECTOR</div><div class="tile-heading"><span id="tile-symbol">⌖</span><div><strong id="tile-name">Select a tile</strong><span id="tile-coordinate">Explore the generated geometry</span></div></div><dl class="tile-properties"><div><dt>Elevation</dt><dd id="tile-height">—</dd></div><div><dt>Traversable</dt><dd id="tile-walkable">—</dd></div><div><dt>Collapsed at</dt><dd id="tile-collapse">—</dd></div></dl><div class="route-control"><label for="route-player">Path from squad</label><select id="route-player" aria-label="Route starting squad"><option value="1">P1 · Cyan</option></select><button id="trace-route" class="secondary-button" disabled>Trace route <span aria-hidden="true">↗</span></button><p id="route-result" class="subtle">Select a destination to check access.</p></div></section>
+      <section class="catalog-section"><div class="panel-eyebrow">04 / TILE MIX</div><div id="tile-mix" class="tile-mix"><p class="subtle">A constrained library of terrain modules.</p></div><p class="replay-note">Replay shows observations from the successful WFC pass. Reserved spawn pads and routes appear first.</p></section>
+    </aside>
+  </main>
+  <footer class="app-footer"><span id="status-message" role="status" aria-live="polite">Initializing the arena generator…</span><span id="hover-readout" class="mono">X — / Y —</span><button id="copy-link" class="text-button">Copy setup link ↗</button></footer>
+  <dialog id="about-dialog"><form method="dialog"><button class="dialog-close" aria-label="Close explanation">×</button></form><span class="panel-eyebrow">UNDER THE HOOD</span><h2>Constraints become terrain.</h2><p>This prototype uses a <strong>simple-tiled Wave Function Collapse</strong> model: each unobserved cell has a weighted set of possible terrain tiles.</p><ol><li><strong>Reserve.</strong> Place player pads and a connected route scaffold. Fit accessible elevation motifs before solving.</li><li><strong>Observe.</strong> Choose a cell with the lowest weighted Shannon entropy and collapse it to one tile.</li><li><strong>Propagate.</strong> Remove incompatible options from neighboring cells. Retry if a contradiction occurs.</li><li><strong>Validate.</strong> Check tile adjacency, traversable connections, spawn positions and feature access. Report route-distance balance separately.</li></ol><p>The sliders influence tile weights and reserved motifs; they are not exact coverage percentages. The replay is a record of the successful solve, not a second generation.</p><p>This is a geometry laboratory. Robot actions, device interactions, destructibility and networked play are future game systems.</p><a href="https://github.com/mxgmn/WaveFunctionCollapse" target="_blank" rel="noreferrer">Original WFC project ↗</a></dialog>
+</body>
+</html>

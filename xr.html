@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080f16">
+  <meta name="description" content="A sparse wireframe robot arena for WebXR testing in Meta Quest Browser. Command the Cyan squad against AI on a virtual tabletop using hands or controllers.">
+  <title>Vector Arena — Play</title>
+  <script>
+    const inviteCode = new URLSearchParams(location.search).get('room');
+    if (/^[A-HJ-NP-Z2-9]{6}$/i.test(inviteCode || '')) {
+      location.replace('https://neon-arena-forge-26.bagobor.chatgpt.site/xr.html?room=' + inviteCode.toUpperCase());
+    }
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 29 10v13L16 30 3 23V10zM3 10l13 7 13-7M16 17v13' fill='none' stroke='%2362e5de' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="arena.css?v=visuals-1">
+  <link rel="stylesheet" href="xr.css?v=rtc-1">
+  <script defer src="generator.js"></script>
+  <script defer src="machine-models.js"></script>
+  <script defer src="battle-engine.js?v=tactics-1"></script>
+  <script defer src="xr-core.js?v=tactics-1"></script>
+  <script defer src="xr-surfaces.js?v=anchors-1"></script>
+  <script defer src="xr-placement.js?v=anchors-1"></script>
+  <script defer src="xr-renderer.js?v=tactics-1"></script>
+  <script defer src="xr-human.js?v=tactics-1"></script>
+  <script defer src="xr-gestures.js?v=anchors-1"></script>
+  <script defer src="arena-icons.js?v=visuals-1"></script>
+  <script defer src="arena-ui.js?v=lan-1"></script>
+  <script defer src="xr-app.js?v=rtc-1"></script>
+</head>
+<body class="play-mode">
+  <header class="game-header">
+    <div class="brand"><i data-art="brand"></i><h1>VECTOR <span>ARENA</span></h1></div>
+    <nav aria-label="Game modes"><a href="xr.html" id="xr-link" aria-current="page"><i data-art="play"></i>Play</a><a href="watch.html" id="watch-link"><i data-art="watch"></i>Watch</a><a href="lab.html" id="lab-link"><i data-art="lab"></i>Level lab</a><button id="lan-open" data-open="lan-dialog" type="button" aria-label="Multiplayer rooms" title="Multiplayer rooms"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="8" y="3" width="8" height="6" rx="1"/><path d="M12 9v4M5 16v-3h14v3"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/></svg>Rooms</button></nav>
+    <div class="header-actions">
+      <button class="icon-button" data-open="help-dialog" title="How to play" aria-label="How to play"><i data-art="help"></i></button>
+      <button data-open="quest-dialog" class="outline-button" aria-label="Quest XR"><i data-art="headset"></i><span>Quest XR</span></button>
+      <button id="new-match" data-open="new-dialog" class="primary"><i data-art="plus"></i>New match</button>
+    </div>
+  </header>
+  <main class="game-layout">
+    <section class="field" aria-label="Play the arena">
+      <div class="score-ribbon"><div class="round-indicator"><span id="xr-round-label">Round</span><strong id="xr-round">01</strong><em>/ <span id="xr-limit">06</span></em></div><div id="scoreboard" aria-label="Squad scores"></div></div>
+      <div class="game-view">
+        <div class="field-identity">
+          <div class="location"><i data-art="map"></i><strong id="map-title">Crossfire</strong><span id="map-info">13 × 13</span></div>
+          <div class="relay"><i data-art="relay"></i><span>Relay</span><strong id="relay-state">Unclaimed</strong><span id="relay-value"></span></div>
+        </div>
+        <canvas id="xr-canvas" tabindex="0" aria-label="Drag to orbit, scroll to zoom, and click a machine or cell to plan your turn."></canvas>
+        <div id="unit-menu" role="group" aria-label="Machine actions" hidden></div>
+        <div id="xr-error" class="error" role="alert" hidden></div>
+        <div class="field-bottom">
+          <div id="tactical-panel" role="status" hidden>
+            <div class="tactical-head"><strong id="tactical-label"></strong><span id="tactical-radii"></span>
+              <span id="move-key" hidden><b>⊕</b> Attack <b>+</b> Card <b>◇</b> Relay</span>
+            </div>
+            <div id="tactical-detail"></div>
+          </div>
+          <span class="field-hint"><i data-art="move"></i>Drag to orbit <b></b> Scroll to zoom</span>
+          <div class="camera-kit" role="group" aria-label="Camera">
+          <button id="camera-rotate" aria-label="Rotate view" title="Rotate view"><i data-art="rotate"></i></button>
+          <button id="camera-minus" aria-label="Zoom out" title="Zoom out"><i data-art="minus"></i></button>
+          <button id="camera-plus" aria-label="Zoom in" title="Zoom in"><i data-art="plus"></i></button>
+          <button id="camera-reset" aria-label="Reset camera" title="Reset camera"><i data-art="focus"></i></button>
+        </div>
+        </div>
+        <span id="match-status" class="sr-only"></span>
+        <div id="unit-status" class="inspected" hidden></div>
+        <div id="result" class="result" hidden><span class="eyebrow">Match complete</span><h2 id="result-title"></h2><p id="result-detail"></p><button class="primary" id="play-again">Play again</button><button class="outline-button" data-open="new-dialog">New match</button></div>
+      </div>
+    </section>
+    <aside id="human-panel" aria-label="Cyan squad controls" class="sidebar">
+      <section class="turn-block">
+        <div class="turn-line"><h2 id="turn-title">Your turn</h2><span class="turn-counter" id="turn-index"></span></div>
+        <p id="human-status" role="status" aria-live="polite">Preparing your squad…</p>
+      </section>
+      <section class="roster"><div class="section-label"><span>Your machines</span><span class="tiny-meta" id="squad-count"></span></div>
+        <div id="human-units" class="human-options" role="group" aria-label="Cyan machines"></div>
+      </section>
+      <section class="skills"><div class="section-label"><span>Skill cards</span><span class="tiny-meta" id="hand-count"></span></div>
+        <div id="human-cards" class="human-options" role="group" aria-label="Available skill cards"></div>
+        <p id="empty-cards" hidden>Collect a pickup to draw a card.</p>
+      </section>
+      <section class="tactic"><i data-art="relay"></i><div><strong id="tactic-name"></strong><p id="tactic-detail"></p></div></section>
+      <section class="commands">
+        <div class="section-label"><span>Actions</span><button id="human-clear" type="button" class="quiet-button" disabled>Clear plan</button></div>
+        <div class="human-actions" role="group" aria-label="Plan movement and attack">
+          <button id="human-move" disabled><i data-art="move"></i>Move</button>
+          <button id="human-attack" disabled><i data-art="attack"></i>Attack</button>
+          <button id="human-hold" disabled><i data-art="hold"></i>Hold</button>
+          <button id="human-switch" hidden disabled>Use switch</button>
+        </div>
+        <p id="human-summary" class="human-summary"></p>
+        <button id="human-confirm" class="primary" disabled><i data-art="confirm"></i>Confirm turn</button>
+      </section>
+    </aside>
+  </main>
+  <footer class="control-deck">
+    <button class="outline-button" id="lan-room-link" hidden></button>
+    <div class="transport"><button id="play-toggle">Pause AI</button><button id="step-turn"><i data-art="step"></i>Step</button><button id="restart-match" aria-label="Restart match" title="Restart match"><i data-art="rotate"></i><span>Restart</span></button>
+    <label for="speed" class="sr-only">Match speed</label><select id="speed"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div>
+    <div class="control-meta"><span id="match-seed"></span><span id="squad-info"></span></div>
+    <button id="table-options" aria-label="Table controls" class="outline-button" data-open="table-dialog"><i data-art="settings"></i>Table controls</button>
+  </footer>
+  <dialog id="new-dialog" aria-labelledby="setup-title">
+    <div class="dialog-header"><h2 id="setup-title">New match</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div><p>Command Cyan against one to three AI squads.</p>
+    <form id="xr-setup"><div class="form-grid"><label for="players">Total squads<select id="players"><option value="2">2 players</option><option value="3">3 players</option><option value="4" selected>4 players</option></select></label><label for="size">Arena size<select id="size"><option value="13" selected>13 × 13</option><option value="18">18 × 18</option><option value="23">23 × 23</option></select></label><label for="layout">Terrain<select id="layout"><option value="crossfire" selected>Crossfire</option><option value="highground">High ground</option><option value="open">Open circuit</option></select></label><label for="rounds">Rounds<select id="rounds"><option value="4">4 rounds</option><option value="6" selected>6 rounds</option><option value="8">8 rounds</option></select></label></div><label class="seed-label" for="seed">Match seed</label><div class="seed-row"><input id="seed" value="QUEST-ARENA" maxlength="80" required spellcheck="false"><button id="new-seed" type="button" aria-label="Generate a new match seed" title="Generate a new match seed"><i data-art="shuffle"></i></button></div><label class="checkbox"><input type="checkbox" id="features" checked> Skill pickups &amp; interactive devices</label><button class="primary apply" type="submit">Start match</button></form><button type="button" class="outline-button" id="lan-from-setup" data-open="lan-dialog">Multiplayer</button>
+  </dialog>
+  <dialog id="lan-dialog" aria-labelledby="lan-title">
+    <div class="dialog-header"><h2 id="lan-title">Multiplayer rooms</h2><button class="icon-button" data-close aria-label="Close"><i data-art="close"></i></button></div>
+    <p>Play with up to three friends on the WebRTC site. Keep this tab open on the host device during the match.</p>
+    <form action="https://neon-arena-forge-26.bagobor.chatgpt.site/xr.html" method="get">
+      <label class="form-label" for="lan-code">Join with a room code</label>
+      <input id="lan-code" name="room" autocomplete="off" required maxlength="6" minlength="6" pattern="[a-hj-np-zA-HJ-NP-Z2-9]{6}" autocapitalize="characters" spellcheck="false" placeholder="6 characters">
+      <button type="submit" class="primary" style="margin-top:12px">Join room</button>
+    </form>
+    <h3>Hosting a match?</h3>
+    <p>Open the WebRTC site, choose <strong>Rooms</strong>, then <strong>Create room</strong>. Share the code before you enter Quest XR.</p>
+    <a class="outline-button" href="https://neon-arena-forge-26.bagobor.chatgpt.site/xr.html" style="width:100%;min-height:44px">Open WebRTC site</a>
+  </dialog>
+  <dialog id="quest-dialog" aria-labelledby="launch-title">
+    <div class="dialog-header"><h2 id="launch-title">Quest XR</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
+    <div class="launch-buttons"><button id="enter-ar" class="primary" disabled><span>Checking…</span></button><button id="enter-vr" disabled><span>Checking…</span></button></div><p id="xr-status" class="status-message" role="status" aria-live="polite">Checking this browser’s WebXR capabilities…</p><dl class="capabilities"><div><dt>Passthrough</dt><dd id="support-ar">Checking</dd></div><div><dt>Immersive VR</dt><dd id="support-vr">Checking</dd></div><div><dt>Hand input</dt><dd id="support-hands">Detected in session</dd></div></dl>
+    <p>Open this page in Quest Browser. Choose passthrough for your room or VR for a dark background.</p>
+    <p>Point and pinch to select. Hold both pinches to move the arena, twist to rotate, or spread your hands to resize. Release both hands before selecting again.</p>
+    <details><summary>Physical table and saved placement</summary>
+      <p id="placement-status" class="status-message" role="status" aria-live="polite">Enter passthrough to find a table or restore a saved position.</p>
+        <div class="placement-controls" role="group" aria-label="Physical table placement"><button id="find-table" type="button" disabled>Find table</button><button id="scan-room" type="button" disabled>Scan room</button><button id="manual-placement" type="button" disabled>Place manually</button><button id="save-placement" type="button" disabled>Save position</button><button id="retry-placement" type="button" disabled>Retry saved</button><button id="forget-placement" type="button" disabled>Forget saved placement</button></div>
+        <p class="fine-print">Mark a table or desk in Quest room setup. In passthrough, allow room access if prompted, then aim and pinch an outlined table to anchor the arena. Detection and saved anchors depend on headset support.</p>
+        <p class="fine-print">A saved position can restore on the same headset, browser profile and site. While locating it, the arena stays hidden and paused. Use Place manually if needed. If the physical table moves, find or scan it again.</p>
+        <p class="fine-print">Only the anchor handle and table scale are saved on this device; room data is not uploaded. Clearing site data or private browsing can prevent restoration.</p>
+
+    </details>
+    <details><summary>Session diagnostics</summary><dl class="diagnostics"><div><dt>Session</dt><dd id="session-status">Desktop preview</dd></div><div><dt>Placement</dt><dd id="placement-mode">Desktop · manual preview</dd></div><div><dt>Input</dt><dd id="input-status">Mouse / touch</dd></div><div><dt>Table</dt><dd id="gesture-status">Two hands: pinch and hold to move, turn or resize.</dd></div><div><dt>Rendering</dt><dd id="perf-status">Waiting for frame…</dd></div></dl><button id="export-diagnostics">Export diagnostics</button><p class="fine-print">Sparse wireframes, no bloom. Headset performance and power use still need measurement on the device.</p></details>
+  </dialog>
+  <dialog id="table-dialog" aria-label="Table controls">
+    <div class="dialog-header"><h2>Table controls</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
+    <p>Adjust the table height and size, or reset its position.</p><div class="table-controls"><button id="recenter">Place table</button><button id="scale-down" aria-label="Make table smaller">Size −</button><button id="scale-up" aria-label="Make table larger">Size +</button><button id="height-down" aria-label="Lower table">Height −</button><button id="height-up" aria-label="Raise table">Height +</button><button id="exit-xr" disabled>Exit XR</button></div>
+  </dialog>
+  <dialog id="help-dialog" aria-label="How to play">
+    <div class="dialog-header"><h2>How to play</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
+    <h3>Multiplayer</h3><p>Choose Rooms on one Quest or computer. Create a room and send friends the code or invite link. After they join, start the match and enter Quest XR. Keep the host tab open and awake. AI plays any open squads.</p>
+    <p>In direct play, the room service exchanges connection details. Players send turns to the host over WebRTC. Rooms opens the WebRTC site so players can connect by code.</p>
+    <h3>Win the relay</h3><p>Score a point for each enemy knockout. Hold the center or a neighboring capture cell alone at round end for two points, or one in a duel. The last surviving squad wins. Otherwise the highest score among surviving squads wins.</p>
+    <h3>Plan your turn</h3><p>Choose a cyan machine, then a highlighted cell. Pick Attack to aim from that position. Press Confirm turn to commit the plan. Hold keeps the machine in place.</p>
+    <p>The ram fights up close. The rover hits the first unit or obstacle in its path. The crawler lobs a shell 4–10 cells and can miss.</p>
+    <h3>Read the board</h3><p>Cyan corners show where you can move. Amber sights mark moves that open a shot, green pluses mark card pickups, and gold diamonds mark relay cells. Point at a move to see which enemies you could reach from there.</p>
+    <p>After you aim, check the damage and remaining HP. A solid gold circle shows blast radius. A dashed violet circle shows how far the shell can stray. A white arrow shows where a machine could land. Coral brackets warn of friendly fire. Crawler damage and pushes are estimates.</p>
+    <h3>Use a skill</h3><p>You may play one card before moving. Choose a card, then a friendly machine. Repair restores up to 40 HP, Shield halves the next hit, and Empower boosts the next attack by 25%. Pickups add cards for later turns.</p>
+    <p>On large maps, use matching links to cross the arena. A jump spends the rest of your move. Four squads on a 23 × 23 map get up to two overtime rounds on a tie.</p>
+  </dialog>
+</body>
+</html>
