@@ -6,12 +6,6 @@
   <meta name="theme-color" content="#080f16">
   <meta name="description" content="A sparse wireframe robot arena for WebXR testing in Meta Quest Browser. Command the Cyan squad against AI on a virtual tabletop using hands or controllers.">
   <title>Vector Arena — Play</title>
-  <script>
-    const inviteCode = new URLSearchParams(location.search).get('room');
-    if (/^[A-HJ-NP-Z2-9]{6}$/i.test(inviteCode || '')) {
-      location.replace('https://neon-arena-forge-26.bagobor.chatgpt.site/xr.html?room=' + inviteCode.toUpperCase());
-    }
-  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 29 10v13L16 30 3 23V10zM3 10l13 7 13-7M16 17v13' fill='none' stroke='%2362e5de' stroke-width='2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="arena.css?v=visuals-1">
   <link rel="stylesheet" href="xr.css?v=rtc-1">
@@ -26,12 +20,16 @@
   <script defer src="xr-gestures.js?v=anchors-1"></script>
   <script defer src="arena-icons.js?v=visuals-1"></script>
   <script defer src="arena-ui.js?v=lan-1"></script>
+  <script defer src="arena-lan.js?v=pages-1"></script>
+  <script defer src="rtc-link.js?v=rtc-1"></script>
+  <script defer src="rtc-client.js?v=pages-1"></script>
+  <script defer src="lan-lobby.js?v=pages-1"></script>
   <script defer src="xr-app.js?v=rtc-1"></script>
 </head>
 <body class="play-mode">
   <header class="game-header">
     <div class="brand"><i data-art="brand"></i><h1>VECTOR <span>ARENA</span></h1></div>
-    <nav aria-label="Game modes"><a href="xr.html" id="xr-link" aria-current="page"><i data-art="play"></i>Play</a><a href="watch.html" id="watch-link"><i data-art="watch"></i>Watch</a><a href="lab.html" id="lab-link"><i data-art="lab"></i>Level lab</a><button id="lan-open" data-open="lan-dialog" type="button" aria-label="Multiplayer rooms" title="Multiplayer rooms"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="8" y="3" width="8" height="6" rx="1"/><path d="M12 9v4M5 16v-3h14v3"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/></svg>Rooms</button></nav>
+    <nav aria-label="Game modes"><a href="xr.html" id="xr-link" aria-current="page"><i data-art="play"></i>Play</a><a href="watch.html" id="watch-link"><i data-art="watch"></i>Watch</a><a href="lab.html" id="lab-link"><i data-art="lab"></i>Level lab</a><button id="lan-open" type="button" aria-label="Multiplayer rooms" title="Multiplayer rooms"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="8" y="3" width="8" height="6" rx="1"/><path d="M12 9v4M5 16v-3h14v3"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/></svg>Rooms</button></nav>
     <div class="header-actions">
       <button class="icon-button" data-open="help-dialog" title="How to play" aria-label="How to play"><i data-art="help"></i></button>
       <button data-open="quest-dialog" class="outline-button" aria-label="Quest XR"><i data-art="headset"></i><span>Quest XR</span></button>
@@ -104,19 +102,58 @@
   </footer>
   <dialog id="new-dialog" aria-labelledby="setup-title">
     <div class="dialog-header"><h2 id="setup-title">New match</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div><p>Command Cyan against one to three AI squads.</p>
-    <form id="xr-setup"><div class="form-grid"><label for="players">Total squads<select id="players"><option value="2">2 players</option><option value="3">3 players</option><option value="4" selected>4 players</option></select></label><label for="size">Arena size<select id="size"><option value="13" selected>13 × 13</option><option value="18">18 × 18</option><option value="23">23 × 23</option></select></label><label for="layout">Terrain<select id="layout"><option value="crossfire" selected>Crossfire</option><option value="highground">High ground</option><option value="open">Open circuit</option></select></label><label for="rounds">Rounds<select id="rounds"><option value="4">4 rounds</option><option value="6" selected>6 rounds</option><option value="8">8 rounds</option></select></label></div><label class="seed-label" for="seed">Match seed</label><div class="seed-row"><input id="seed" value="QUEST-ARENA" maxlength="80" required spellcheck="false"><button id="new-seed" type="button" aria-label="Generate a new match seed" title="Generate a new match seed"><i data-art="shuffle"></i></button></div><label class="checkbox"><input type="checkbox" id="features" checked> Skill pickups &amp; interactive devices</label><button class="primary apply" type="submit">Start match</button></form><button type="button" class="outline-button" id="lan-from-setup" data-open="lan-dialog">Multiplayer</button>
+    <form id="xr-setup"><div class="form-grid"><label for="players">Total squads<select id="players"><option value="2">2 players</option><option value="3">3 players</option><option value="4" selected>4 players</option></select></label><label for="size">Arena size<select id="size"><option value="13" selected>13 × 13</option><option value="18">18 × 18</option><option value="23">23 × 23</option></select></label><label for="layout">Terrain<select id="layout"><option value="crossfire" selected>Crossfire</option><option value="highground">High ground</option><option value="open">Open circuit</option></select></label><label for="rounds">Rounds<select id="rounds"><option value="4">4 rounds</option><option value="6" selected>6 rounds</option><option value="8">8 rounds</option></select></label></div><label class="seed-label" for="seed">Match seed</label><div class="seed-row"><input id="seed" value="QUEST-ARENA" maxlength="80" required spellcheck="false"><button id="new-seed" type="button" aria-label="Generate a new match seed" title="Generate a new match seed"><i data-art="shuffle"></i></button></div><label class="checkbox"><input type="checkbox" id="features" checked> Skill pickups &amp; interactive devices</label><button class="primary apply" type="submit">Start match</button></form><button type="button" class="outline-button" id="lan-from-setup">Multiplayer</button>
   </dialog>
   <dialog id="lan-dialog" aria-labelledby="lan-title">
-    <div class="dialog-header"><h2 id="lan-title">Multiplayer rooms</h2><button class="icon-button" data-close aria-label="Close"><i data-art="close"></i></button></div>
-    <p>Play with up to three friends on the WebRTC site. Keep this tab open on the host device during the match.</p>
-    <form action="https://neon-arena-forge-26.bagobor.chatgpt.site/xr.html" method="get">
-      <label class="form-label" for="lan-code">Join with a room code</label>
-      <input id="lan-code" name="room" autocomplete="off" required maxlength="6" minlength="6" pattern="[a-hj-np-zA-HJ-NP-Z2-9]{6}" autocapitalize="characters" spellcheck="false" placeholder="6 characters">
-      <button type="submit" class="primary" style="margin-top:12px">Join room</button>
+    <div class="dialog-header"><h2 id="lan-title">Multiplayer</h2><button class="icon-button" data-close aria-label="Close"><i data-art="close"></i></button></div>
+    <div id="link-mode" hidden><strong id="link-type"></strong><span id="link-info"></span></div>
+    <div id="lan-help" hidden>
+      <p>Start the LAN server on one computer. Everyone on the same Wi-Fi can join from a browser.</p>
+      <p class="fine-print">In the extracted source folder, run</p>
+      <code>node scripts/lan-server.js</code>
+      <p>Open the address printed in Terminal, then choose Rooms. Keep Terminal open during the match.</p>
+      <p class="fine-print">For Quest passthrough, use the trusted HTTPS option in LAN.txt.</p>
+    </div>
+    <form id="lan-form" hidden>
+      <div class="lan-tabs">
+        <button id="lan-create-tab" aria-pressed="true" type="button">Create room</button>
+        <button id="lan-join-tab" aria-pressed="false" type="button">Join room</button>
+      </div>
+      <label for="lan-name" class="form-label">Your name</label>
+      <input id="lan-name" maxlength="24" required placeholder="Enter a name" autocomplete="nickname">
+      <div id="lan-new">
+        <div class="form-grid" id="lan-settings"></div>
+        <label for="lan-seed" class="form-label">Match seed</label>
+        <input id="lan-seed" maxlength="80" required spellcheck="false">
+        <label class="checkbox"><input id="lan-features" type="checkbox"> Skill pickups &amp; interactive devices</label>
+      </div>
+      <div id="lan-join" hidden>
+        <label for="lan-code" class="form-label">Room code</label>
+        <input id="lan-code" autocomplete="off" maxlength="6" minlength="6" autocapitalize="characters" spellcheck="false" placeholder="6 characters">
+        <p class="fine-print" id="join-hint">Enter the code from your host.</p>
+      </div>
+      <button class="primary" type="submit" id="lan-submit">Create room</button>
     </form>
-    <h3>Hosting a match?</h3>
-    <p>Open the WebRTC site, choose <strong>Rooms</strong>, then <strong>Create room</strong>. Share the code before you enter Quest XR.</p>
-    <a class="outline-button" href="https://neon-arena-forge-26.bagobor.chatgpt.site/xr.html" style="width:100%;min-height:44px">Open WebRTC site</a>
+    <section id="lan-room" hidden>
+      <div id="lan-invite">
+        <div class="lan-invite-line"><div><span class="eyebrow">Room code</span><strong id="lan-room-code"></strong></div>
+        <button class="outline-button" id="lan-copy">Copy invite</button></div>
+        <label class="form-label" for="lan-url">Join on the same Wi-Fi</label>
+        <input id="lan-url" readonly>
+        <select id="lan-address" hidden aria-label="Network address"></select>
+      </div>
+      <p id="lan-description"></p>
+      <ol id="lan-seats"></ol>
+      <p class="fine-print" id="lan-explain"></p>
+      <div class="lan-actions"><button class="outline-button" id="lan-leave">Leave room</button><button id="lan-start" class="primary">Start match</button></div>
+    </section>
+    <details id="lan-fallback" hidden>
+      <summary>Play offline on a LAN</summary>
+      <p class="fine-print">Run this command on one computer in the game folder.</p>
+      <code>node scripts/lan-server.js</code>
+      <p class="fine-print">Open the printed Wi-Fi address on each device and choose Rooms. The LAN server handles the match without cloud signaling.</p>
+    </details>
+    <p role="status" id="lan-status" aria-live="polite"></p>
   </dialog>
   <dialog id="quest-dialog" aria-labelledby="launch-title">
     <div class="dialog-header"><h2 id="launch-title">Quest XR</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
@@ -140,7 +177,7 @@
   <dialog id="help-dialog" aria-label="How to play">
     <div class="dialog-header"><h2>How to play</h2><button class="icon-button" type="button" data-close aria-label="Close"><i data-art="close"></i></button></div>
     <h3>Multiplayer</h3><p>Choose Rooms on one Quest or computer. Create a room and send friends the code or invite link. After they join, start the match and enter Quest XR. Keep the host tab open and awake. AI plays any open squads.</p>
-    <p>In direct play, the room service exchanges connection details. Players send turns to the host over WebRTC. Rooms opens the WebRTC site so players can connect by code.</p>
+    <p>In direct play, the room service exchanges connection details. Players send turns to the host over WebRTC. For offline LAN play, run the included LAN server and open its Wi-Fi address on each device.</p>
     <h3>Win the relay</h3><p>Score a point for each enemy knockout. Hold the center or a neighboring capture cell alone at round end for two points, or one in a duel. The last surviving squad wins. Otherwise the highest score among surviving squads wins.</p>
     <h3>Plan your turn</h3><p>Choose a cyan machine, then a highlighted cell. Pick Attack to aim from that position. Press Confirm turn to commit the plan. Hold keeps the machine in place.</p>
     <p>The ram fights up close. The rover hits the first unit or obstacle in its path. The crawler lobs a shell 4–10 cells and can miss.</p>
